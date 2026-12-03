@@ -25,6 +25,7 @@ class LastCharacterTests(unittest.TestCase):
             return rp_chat.App(MagicMock())
 
     def test_explicit_choice_is_reopened_over_normal_restart(self):
+        # Keep even the restart test in an isolated in-memory filesystem.
         files = {}
         selected_path = Path("/isolated/shadow-rp-selection.json")
         data_path = Mock()
