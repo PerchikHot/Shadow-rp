@@ -1,7 +1,7 @@
 name: Shadow RP Windows AI Chat
 on:
   push:
-    branches: [main]
+    branches: [main, dot/shadow-rp-save-failure]
     paths:
       - 'app/build.gradle.kts'
       - 'desktop/rp_chat.py'
