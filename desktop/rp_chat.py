@@ -259,7 +259,8 @@ class App:
             checkpoint = create_import_checkpoint(DATA, self.data)
             save(merged)
             self.data = merged
-            self.active = self.active if self.active in merged["characters"] else next(iter(merged["characters"]), None)
+            if self.active not in merged["characters"]:
+                self._activate_character(next(iter(merged["characters"]), None))
             self.refresh()
             self.status.config(text=f"Чаты импортированы. Резервная копия: {checkpoint.name}")
         except (OSError, ValueError, UnicodeError) as exc:
@@ -304,17 +305,21 @@ class App:
         self.send()
         return "break"
 
+    def _activate_character(self, name):
+        """Keep unsent text and undo history out of other character chats."""
+        if name == self.active:
+            return False
+        if self.active is not None:
+            self.drafts[self.active] = self.entry.get("1.0", "end-1c")
+        self.active = name
+        self.entry.delete("1.0", "end")
+        self.entry.insert("1.0", self.drafts.get(name, ""))
+        self.entry.edit_reset()
+        return True
+
     def select(self, _):
         selection = self.characters.curselection()
-        if selection:
-            new_active = self.characters.get(selection[0])
-            if new_active == self.active:
-                return
-            if self.active:
-                self.drafts[self.active] = self.entry.get("1.0", "end-1c")
-            self.active = new_active
-            self.entry.delete("1.0", "end")
-            self.entry.insert("1.0", self.drafts.get(new_active, ""))
+        if selection and self._activate_character(self.characters.get(selection[0])):
             self.refresh()
 
     def add(self):
@@ -324,9 +329,15 @@ class App:
             if name in self.data["characters"]:
                 messagebox.showwarning("Имя занято", "Такой персонаж уже существует")
                 return
-            self.data["characters"][name] = {"description": "", "scenario": "", "memory": "", "messages": []}
-            self.active = name
-            save(self.data)
+            card = {"description": "", "scenario": "", "memory": "", "messages": []}
+            candidate = {**self.data, "characters": {**self.data["characters"], name: card}}
+            try:
+                save(candidate)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Ошибка сохранения", str(exc), parent=self.root)
+                return
+            self.data = candidate
+            self._activate_character(name)
             self.refresh()
 
     def edit(self):
@@ -502,8 +513,7 @@ class App:
             for turn in messages[:index]:
                 speaker = "Ты" if turn.get("role") == "user" else name
                 offset += len(f"{speaker}: {turn.get('content', '')}\n\n")
-            if self.active != name:
-                self.active = name
+            if self._activate_character(name):
                 self.character_query.set("")
                 self.refresh()
             self.history.see(f"1.0+{offset}c")
@@ -588,12 +598,8 @@ class App:
             if card is None or index >= len(card.get("messages", [])):
                 populate()
                 return
-            if self.active and self.active != name:
-                self.drafts[self.active] = self.entry.get("1.0", "end-1c")
-            self.active = name
+            self._activate_character(name)
             self.character_query.set("")
-            self.entry.delete("1.0", "end")
-            self.entry.insert("1.0", self.drafts.get(name, ""))
             self.refresh()
             offset = 0
             for turn in card["messages"][:index]:
@@ -679,7 +685,7 @@ class App:
                 messagebox.showerror("Ошибка сохранения", str(exc), parent=dialog)
                 return
             self.data = candidate
-            self.active = name
+            self._activate_character(name)
             self.refresh()
             self.status.config(text=f"Откат: удалено {removed} реплик; архив сохранён")
             dialog.destroy()
@@ -713,7 +719,7 @@ class App:
                 messagebox.showerror("Ошибка сохранения", str(exc), parent=dialog)
                 return
             self.data = candidate
-            self.active = new_name
+            self._activate_character(new_name)
             self.character_query.set("")
             self.refresh()
             self.status.config(text=f"Новая ветка «{new_name}» создана; исходный чат сохранён")

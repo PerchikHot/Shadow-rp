@@ -1,0 +1,44 @@
+name: Shadow RP draft isolation (test only)
+on:
+  push:
+    branches: [dot/shadow-rp-draft-isolation]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify desktop regressions
+        run: python -m unittest discover -s desktop -p "test_*.py" -v
+      - name: Build a separate test-profile executable
+        shell: pwsh
+        run: |
+          python -m pip install pillow pyinstaller pefile
+          python tools/build_icons.py
+          @'
+          from pathlib import Path
+          import rp_chat
+
+          if __name__ == "__main__":
+              rp_chat.DATA = Path(rp_chat.DATA).with_name("chats.json").parent.with_name(
+                  "ShadowRP-DraftIsolationTest") / "chats.json"
+              root = rp_chat.tk.Tk()
+              rp_chat.App(root)
+              root.mainloop()
+          '@ | Set-Content -Encoding utf8 desktop/shadow_rp_draft_isolation_test_entry.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --icon assets/ShadowRP.ico --name ShadowRP-Draft-Isolation-Test desktop/shadow_rp_draft_isolation_test_entry.py
+          python -c "import pefile; p=pefile.PE(r'dist/ShadowRP-Draft-Isolation-Test.exe'); assert p.FILE_HEADER.Machine == 0x8664; assert any(x.id == 14 for x in p.DIRECTORY_ENTRY_RESOURCE.entries)"
+          Get-FileHash dist/ShadowRP-Draft-Isolation-Test.exe -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShadowRP-Windows-Draft-Isolation-Test
+          path: dist/ShadowRP-Draft-Isolation-Test.exe
+          if-no-files-found: error
+          retention-days: 14
