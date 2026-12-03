@@ -727,6 +727,17 @@ class App:
         populate()
         field.focus_set()
 
+    def _save_turn(self, name, role, content):
+        # Save a candidate first so a rejected write cannot poison live history.
+        characters = self.data["characters"]
+        card = characters[name]
+        messages = [*card["messages"], {"role": role, "content": content}]
+        candidate = {**self.data, "characters": {
+            **characters, name: {**card, "messages": messages},
+        }}
+        save(candidate)
+        card["messages"] = messages
+
     def send(self):
         if self.pending:
             return
@@ -735,8 +746,12 @@ class App:
             return
         name = self.active
         item = self.data["characters"][name]
-        item["messages"].append({"role": "user", "content": content})
-        save(self.data)
+        try:
+            self._save_turn(name, "user", content)
+        except (OSError, ValueError) as exc:
+            self.status.config(text="Сообщение не сохранено; текст остался в поле ввода")
+            messagebox.showerror("Ошибка сохранения", str(exc))
+            return
         self.entry.delete("1.0", "end")
         self.drafts.pop(name, None)
         self._request_reply(name, item)
@@ -782,17 +797,24 @@ class App:
                 applicable = (current is item and
                               can_apply_reply(snapshot, current.get("messages"),
                                               expected_context, card_context(current)))
+                save_error = None
                 if answer and applicable:
-                    current["messages"].append({"role": "assistant", "content": answer})
-                    save(self.data)
+                    try:
+                        self._save_turn(name, "assistant", answer)
+                    except (OSError, ValueError) as exc:
+                        save_error = exc
                 self.pending = max(0, self.pending - 1)
                 self.button.config(state="normal")
-                self.status.config(text=("Готово" if answer and applicable else
+                self.status.config(text=(
+                    "Ответ не сохранён; можно повторить запрос" if save_error else
+                    "Готово" if answer and applicable else
                     "Ответ устарел — история или карточка изменилась" if answer else
                     "Ошибка подключения — сообщение сохранено, можно повторить"))
-                if error:
-                    messagebox.showerror("ИИ недоступен", error)
                 self.refresh()
+                if save_error:
+                    messagebox.showerror("Ошибка сохранения", str(save_error))
+                elif error:
+                    messagebox.showerror("ИИ недоступен", error)
             self.root.after(0, finish)
         threading.Thread(target=work, daemon=True).start()
 
