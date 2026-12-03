@@ -6,7 +6,8 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, scrolledtext
 from rp_backup import (encode_backup, decode_backup, merge_backups,
                        merge_backups_as_copies, export_character, MAX_BYTES)
-from rp_storage import load_data, save_data, create_import_checkpoint
+from rp_storage import (load_data, save_data, create_import_checkpoint,
+                        load_last_character, remember_last_character)
 from rp_context import build_rp_messages, validate_endpoint
 from rp_memory import pin_last_exchange
 from rp_lorebook import parse_lorebook
@@ -75,7 +76,7 @@ class App:
         self.data, self.recovered_backup = load_data(DATA)
         self.pending = 0
         self.drafts = {}  # Unsent scene drafts, kept only in this session.
-        self.active = next(iter(self.data["characters"]), None)
+        self.active = load_last_character(DATA, self.data["characters"])
         root.title("Shadow RP — ИИ-ролевой чат")
         root.geometry("1050x700")
         root.configure(bg=BG)
@@ -260,7 +261,7 @@ class App:
             save(merged)
             self.data = merged
             if self.active not in merged["characters"]:
-                self._activate_character(next(iter(merged["characters"]), None))
+                self._activate_character(next(iter(merged["characters"]), None), remember=False)
             self.refresh()
             self.status.config(text=f"Чаты импортированы. Резервная копия: {checkpoint.name}")
         except (OSError, ValueError, UnicodeError) as exc:
@@ -305,17 +306,21 @@ class App:
         self.send()
         return "break"
 
-    def _activate_character(self, name):
+    def _activate_character(self, name, *, remember=True):
         """Keep unsent text and undo history out of other character chats."""
-        if name == self.active:
+        if name is not None and name not in self.data["characters"]:
             return False
-        if self.active is not None:
-            self.drafts[self.active] = self.entry.get("1.0", "end-1c")
-        self.active = name
-        self.entry.delete("1.0", "end")
-        self.entry.insert("1.0", self.drafts.get(name, ""))
-        self.entry.edit_reset()
-        return True
+        changed = name != self.active
+        if changed:
+            if self.active is not None:
+                self.drafts[self.active] = self.entry.get("1.0", "end-1c")
+            self.active = name
+            self.entry.delete("1.0", "end")
+            self.entry.insert("1.0", self.drafts.get(name, ""))
+            self.entry.edit_reset()
+        if remember and name is not None:
+            remember_last_character(DATA, name)
+        return changed
 
     def select(self, _):
         selection = self.characters.curselection()

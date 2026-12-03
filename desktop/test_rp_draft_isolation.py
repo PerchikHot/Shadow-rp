@@ -6,6 +6,10 @@ import rp_chat
 
 class DraftIsolationTests(unittest.TestCase):
     def setUp(self):
+        # Draft tests must never write an actual desktop profile.
+        remember = patch.object(rp_chat, "remember_last_character")
+        remember.start()
+        self.addCleanup(remember.stop)
         self.app = rp_chat.App.__new__(rp_chat.App)
         self.app.root = Mock()
         self.app.active = "Город"

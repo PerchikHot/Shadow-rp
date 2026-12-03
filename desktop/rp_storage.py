@@ -4,6 +4,7 @@ Only user-authored cards, scenes and dialogue are stored. API keys stay out
 of the archive. Never replace a good backup with invalid primary data.
 """
 from __future__ import annotations
+import json
 import os
 from uuid import uuid4
 from pathlib import Path
@@ -83,3 +84,34 @@ def create_import_checkpoint(path: Path, data) -> Path:
             checkpoint.unlink(missing_ok=True)
             raise
     raise FileExistsError("Не удалось создать уникальную резервную копию")
+
+
+# Selection is UI state, not part of local history or exported RP backups.
+_LAST_CHARACTER_BASENAME = "last-character.json"
+_MAX_SELECTION_BYTES = 1024
+
+
+def load_last_character(chats_path: Path, characters):
+    """Return a known selected name, or the same fallback as older builds."""
+    try:
+        with chats_path.with_name(_LAST_CHARACTER_BASENAME).open("rb") as stream:
+            raw = stream.read(_MAX_SELECTION_BYTES + 1)
+        if len(raw) <= _MAX_SELECTION_BYTES:
+            name = json.loads(raw.decode("utf-8"))
+            if isinstance(name, str) and name in characters:
+                return name
+    except (OSError, ValueError, RecursionError):
+        pass
+    return next(iter(characters), None)
+
+
+def remember_last_character(chats_path: Path, name: str):
+    """Best-effort preference write; never touch chats, drafts or backups."""
+    if not isinstance(name, str) or not name.strip() or len(name) > 100:
+        return
+    try:
+        path = chats_path.with_name(_LAST_CHARACTER_BASENAME)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(path, json.dumps(name, ensure_ascii=False).encode("utf-8"))
+    except (OSError, ValueError):
+        pass
