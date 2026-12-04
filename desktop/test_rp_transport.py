@@ -278,6 +278,7 @@ class RetryUiTests(unittest.TestCase):
         from rp_chat import App
 
         class FakeApp:
+            _can_start_reply = App._can_start_reply
             pending = 0
             active = "Test"
             data = {"characters": {"Test": {"messages": [
@@ -299,6 +300,7 @@ class RetryUiTests(unittest.TestCase):
         from rp_chat import App
 
         class FakeApp:
+            _can_start_reply = App._can_start_reply
             pending = 0
             active = "Test"
             data = {"characters": {"Test": {"messages": [
