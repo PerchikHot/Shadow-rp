@@ -73,6 +73,33 @@ class LastCharacterTests(unittest.TestCase):
                 self.data["characters"].clear()
                 self.assertIsNone(self.start().active)
 
+    def test_active_chat_redraw_keeps_old_text_visible_but_follows_at_the_end(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            rp_chat, "DATA", Path(directory) / "chats.json"
+        ):
+            app = self.start()
+            app.history.yview.return_value = (0.20, 0.40)
+            app.history.index.return_value = "23.4"
+            self.data["characters"]["Город"]["messages"].append(
+                {"role": "assistant", "content": "Новая реплика"})
+            app.history.see.reset_mock()
+            app.refresh()
+            app.history.index.assert_called_once_with("@0,0")
+            app.history.yview.assert_called_with("23.4")
+            app.history.see.assert_not_called()
+
+            app.history.yview.return_value = (0.70, 1.0)
+            app.refresh()
+            app.history.see.assert_called_once_with("end")
+
+            app.history.see.reset_mock()
+            app.history.index.reset_mock()
+            app.history.yview.return_value = (0.1, 0.2)
+            app._activate_character("Лес", remember=False)
+            app.refresh()
+            app.history.index.assert_not_called()
+            app.history.see.assert_called_once_with("end")
+
     def test_write_failure_does_not_prevent_switching(self):
         with patch.object(rp_chat, "DATA", Path("/isolated/chats.json")), patch.object(
             rp_storage.Path, "open", side_effect=OSError("test read error")
