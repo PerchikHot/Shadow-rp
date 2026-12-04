@@ -75,6 +75,8 @@ class App:
         self.root = root
         self.data, self.recovered_backup = load_data(DATA)
         self.pending = 0
+        self._active_reply_id = None
+        self._reply_workers = set()
         self.drafts = {}  # Unsent scene drafts, kept only in this session.
         self.active = load_last_character(DATA, self.data["characters"])
         root.title("Shadow RP — ИИ-ролевой чат")
@@ -190,8 +192,13 @@ class App:
                  bg=BG, fg="#9DB8D9", font=("Segoe UI", 9)).pack(anchor="w")
         self.retry_button = tk.Button(bottom, text="Повторить ответ", command=self.retry_last, state="disabled")
         self.retry_button.pack(side="left", padx=3)
-        self.status = tk.Label(main, text="Подключи совместимый API или локальную модель", bg=BG, fg=BLUE)
-        self.status.pack(anchor="w")
+        reply_status = tk.Frame(main, bg=BG)
+        reply_status.pack(fill="x")
+        self.status = tk.Label(reply_status, text="Подключи совместимый API или локальную модель", bg=BG, fg=BLUE)
+        self.status.pack(side="left")
+        self.stop_reply_button = tk.Button(reply_status, text="Прекратить ожидание",
+                                           command=self.stop_waiting, state="disabled")
+        self.stop_reply_button.pack(side="right", padx=3)
         if self.recovered_backup:
             self.status.config(text="Восстановлено из резервной копии: основной файл повреждён")
         self.refresh()
@@ -312,7 +319,7 @@ class App:
         # creating a duplicate message or losing character continuity.
         item = self.data["characters"].get(self.active) if self.active else None
         last = item["messages"][-1] if item and item["messages"] else None
-        self.retry_button.config(state="normal" if not self.pending and
+        self.retry_button.config(state="normal" if self._can_start_reply() and
                                  last and last["role"] == "user" else "disabled")
 
     def _send_shortcut(self, _event):
@@ -762,8 +769,27 @@ class App:
         save(candidate)
         card["messages"] = messages
 
+    def _can_start_reply(self):
+        # An abandoned request can still be running at the provider. Allow a
+        # retry, but never pile up more than two workers.
+        return not self.pending and len(getattr(self, "_reply_workers", ())) < 2
+
+    def _update_wait_buttons(self):
+        self.button.config(state="normal" if self._can_start_reply() else "disabled")
+        self.stop_reply_button.config(state="normal" if self.pending else "disabled")
+
+    def stop_waiting(self):
+        if not self.pending:
+            return
+        self._active_reply_id = None
+        self.pending = 0
+        self._update_wait_buttons()
+        self.status.config(text=("Ожидание остановлено. Реплика сохранена." if self._can_start_reply()
+                                 else "Ожидание остановлено. Старые запросы ещё завершаются."))
+        self.refresh()
+
     def send(self):
-        if self.pending:
+        if not self._can_start_reply():
             return
         content = self.entry.get("1.0", "end-1c").strip()
         if not content or not self.active:
@@ -781,7 +807,7 @@ class App:
         self._request_reply(name, item)
 
     def retry_last(self):
-        if self.pending or not self.active:
+        if not self._can_start_reply() or not self.active:
             return
         name = self.active
         item = self.data["characters"][name]
@@ -790,9 +816,13 @@ class App:
         self._request_reply(name, item)
 
     def _request_reply(self, name, item):
-        self.pending += 1
-        self.button.config(state="disabled")
-        self.retry_button.config(state="disabled")
+        if not self._can_start_reply():
+            return
+        reply_id = object()
+        self._reply_workers.add(reply_id)
+        self._active_reply_id = reply_id
+        self.pending = 1
+        self._update_wait_buttons()
         self.status.config(text="ИИ отвечает…")
         self.refresh()
         endpoint, model, key = self.endpoint.get().strip(), self.model.get().strip(), self.key.get()
@@ -817,6 +847,14 @@ class App:
                 answer, error = None, str(exc)
 
             def finish():
+                self._reply_workers.discard(reply_id)
+                if self._active_reply_id is not reply_id:
+                    # Do not overwrite a newer reply, touch its buttons, show
+                    # an error pop-up, or append this late answer to history.
+                    if self._active_reply_id is None:
+                        self._update_wait_buttons()
+                        self.refresh()
+                    return
                 current = self.data["characters"].get(name)
                 applicable = (current is item and
                               can_apply_reply(snapshot, current.get("messages"),
@@ -827,8 +865,9 @@ class App:
                         self._save_turn(name, "assistant", answer)
                     except (OSError, ValueError) as exc:
                         save_error = exc
-                self.pending = max(0, self.pending - 1)
-                self.button.config(state="normal")
+                self._active_reply_id = None
+                self.pending = 0
+                self._update_wait_buttons()
                 self.status.config(text=(
                     "Ответ не сохранён; можно повторить запрос" if save_error else
                     "Готово" if answer and applicable else
@@ -840,7 +879,15 @@ class App:
                 elif error:
                     messagebox.showerror("ИИ недоступен", error)
             self.root.after(0, finish)
-        threading.Thread(target=work, daemon=True).start()
+        try:
+            threading.Thread(target=work, daemon=True).start()
+        except RuntimeError:
+            self._reply_workers.discard(reply_id)
+            self._active_reply_id = None
+            self.pending = 0
+            self._update_wait_buttons()
+            self.status.config(text="Не удалось начать запрос. Реплика сохранена; можно повторить.")
+            self.refresh()
 
 
 if __name__ == "__main__":
