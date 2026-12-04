@@ -13,6 +13,8 @@ class ChatPersistenceTests(unittest.TestCase):
         self.app = rp_chat.App.__new__(rp_chat.App)
         self.app.active = "Guide"
         self.app.pending = 0
+        self.app._active_reply_id = None
+        self.app._reply_workers = set()
         self.card = {"messages": [], "description": "", "scenario": "", "memory": ""}
         self.app.data = {"characters": {"Guide": self.card}}
         self.app.entry = Mock()
@@ -20,6 +22,7 @@ class ChatPersistenceTests(unittest.TestCase):
         self.app.drafts = {"Guide": "At the crossroads"}
         self.app.button = Mock()
         self.app.retry_button = Mock()
+        self.app.stop_reply_button = Mock()
         self.app.status = Mock()
         self.app.refresh = Mock()
 
@@ -78,6 +81,64 @@ class ChatPersistenceTests(unittest.TestCase):
                 self.assertEqual(load_data(path)[0]["characters"]["Guide"]["messages"],
                                  [{"role": "user", "content": "At the crossroads"},
                                   {"role": "assistant", "content": "Take the left path"}])
+
+
+    def test_abandoned_answer_does_not_save_or_change_the_new_request(self):
+        self.card["messages"].append({"role": "user", "content": "At the crossroads"})
+        self.app.root = Mock()
+        self.app.root.after.side_effect = lambda _, callback: callback()
+        self.app.endpoint, self.app.model, self.app.key = Mock(), Mock(), Mock()
+        queue = []
+        with (
+            patch.object(rp_chat.threading, "Thread",
+                         side_effect=lambda *, target, daemon: Mock(start=lambda: queue.append(target))),
+            patch.object(rp_chat, "generate", side_effect=["Abandoned result", "New answer"]),
+            patch.object(rp_chat, "save") as save,
+            patch.object(rp_chat.messagebox, "showerror") as error,
+        ):
+            self.app.retry_last()
+            self.app.stop_waiting()
+            self.assertEqual(self.app.pending, 0)
+            self.assertEqual(len(self.card["messages"]), 1)
+            self.app.retry_last()
+            self.assertEqual(self.app.pending, 1)
+            queue[0]()
+            save.assert_not_called()
+            self.assertEqual(self.app.pending, 1)
+            self.assertEqual(len(self.card["messages"]), 1)
+            error.assert_not_called()
+            queue[1]()
+            save.assert_called_once()
+            self.assertEqual(self.app.pending, 0)
+            self.assertEqual(self.card["messages"], [
+                {"role": "user", "content": "At the crossroads"},
+                {"role": "assistant", "content": "New answer"},
+            ])
+
+    def test_abandoned_errors_are_silent_and_workers_stay_bounded(self):
+        self.card["messages"].append({"role": "user", "content": "At the crossroads"})
+        self.app.root = Mock()
+        self.app.root.after.side_effect = lambda _, callback: callback()
+        self.app.endpoint, self.app.model, self.app.key = Mock(), Mock(), Mock()
+        queue = []
+        with (
+            patch.object(rp_chat.threading, "Thread",
+                         side_effect=lambda *, target, daemon: Mock(start=lambda: queue.append(target))),
+            patch.object(rp_chat, "generate", side_effect=TimeoutError("test timeout")),
+            patch.object(rp_chat.messagebox, "showerror") as error,
+        ):
+            self.app.retry_last()
+            self.app.stop_waiting()
+            self.app.retry_last()
+            self.app.stop_waiting()
+            self.app.retry_last()
+            self.assertEqual(len(queue), 2)
+            self.app.button.config.assert_called_with(state="disabled")
+            queue[0]()
+            error.assert_not_called()
+            self.app.retry_last()
+            self.assertEqual(len(queue), 3)
+            self.assertEqual(len(self.card["messages"]), 1)
 
 
 if __name__ == "__main__":
