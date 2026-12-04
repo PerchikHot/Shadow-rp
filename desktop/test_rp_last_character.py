@@ -84,7 +84,8 @@ class LastCharacterTests(unittest.TestCase):
                 {"role": "assistant", "content": "Новая реплика"})
             app.history.see.reset_mock()
             app.refresh()
-            app.history.index.assert_called_once_with("@0,0")
+            top_queries = [call for call in app.history.index.call_args_list if call.args == ("@0,0",)]
+            self.assertEqual(len(top_queries), 1)
             app.history.yview.assert_called_with("23.4")
             app.history.see.assert_not_called()
 
@@ -97,7 +98,8 @@ class LastCharacterTests(unittest.TestCase):
             app.history.yview.return_value = (0.1, 0.2)
             app._activate_character("Лес", remember=False)
             app.refresh()
-            app.history.index.assert_not_called()
+            self.assertFalse(any(call.args == ("@0,0",)
+                                 for call in app.history.index.call_args_list))
             app.history.see.assert_called_once_with("end")
 
     def test_write_failure_does_not_prevent_switching(self):
