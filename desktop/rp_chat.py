@@ -155,6 +155,8 @@ class App:
         self.subtitle.pack(fill="x", pady=(2, 0))
         self.history = scrolledtext.ScrolledText(main, bg=PANEL, fg=FG, wrap="word", state="disabled", font=("Segoe UI", 11), borderwidth=0)
         self.history.pack(fill="both", expand=True, pady=10)
+        tk.Button(main, text="↓ К последней реплике",
+                  command=lambda: self.history.see("end")).pack(anchor="e", pady=(0, 6))
         self.history.tag_configure("player_name",
             foreground="#85CAFF", font=("Segoe UI", 11, "bold"))
         self.history.tag_configure("character_name",
@@ -281,6 +283,13 @@ class App:
         scenario = str(active_card.get("scenario", "")).strip()
         self.subtitle.config(text=("СЦЕНАРИЙ  /  " + scenario[:180]) if scenario
                              else "ВЫБЕРИ ПЕРСОНАЖА  •  CTRL+F — ПОИСК")
+        # Keep the same top text index on redraw while someone is reading.
+        # Index rather than scroll fraction stays stable when a reply is appended.
+        top = None
+        if self.active is not None and getattr(self, "_rendered_character", None) == self.active:
+            view = self.history.yview()
+            if len(view) == 2 and view[1] < 0.999:
+                top = self.history.index("@0,0")
         self.history.config(state="normal")
         self.history.delete("1.0", "end")
         if self.active:
@@ -294,7 +303,11 @@ class App:
                 self.history.insert("end", f"{speaker}: ", name_tag)
                 self.history.insert("end", f"{msg['content']}\n\n", "message")
         self.history.config(state="disabled")
-        self.history.see("end")
+        self._rendered_character = self.active
+        if top is None:
+            self.history.see("end")
+        else:
+            self.history.yview(top)
         # A failed request leaves the user turn intact, so retry it without
         # creating a duplicate message or losing character continuity.
         item = self.data["characters"].get(self.active) if self.active else None
