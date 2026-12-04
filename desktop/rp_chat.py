@@ -165,6 +165,7 @@ class App:
             foreground="#C2B0FF", font=("Segoe UI", 11, "bold"))
         self.history.tag_configure("message", foreground=FG,
             spacing3=10)
+        self.history.tag_configure("jump_target", background="#23416A")
         config = tk.Frame(main, bg=BG)
         config.pack(fill="x")
         self.endpoint = tk.Entry(config, width=35)
@@ -299,12 +300,15 @@ class App:
                 top = self.history.index("@0,0")
         self.history.config(state="normal")
         self.history.delete("1.0", "end")
+        self._turn_positions = []
         if self.active:
             card = self.data["characters"][self.active]
             if not card["messages"] and card.get("greeting", "").strip():
                 self.history.insert("end", f"{self.active}: ", "character_name")
                 self.history.insert("end", f"{card['greeting']}\n\n", "message")
             for msg in card["messages"]:
+                # Let Tk count its own indices; Python offsets miss some Unicode text.
+                self._turn_positions.append(self.history.index("end-1c"))
                 speaker = "Ты" if msg["role"] == "user" else self.active
                 name_tag = "player_name" if msg["role"] == "user" else "character_name"
                 self.history.insert("end", f"{speaker}: ", name_tag)
@@ -321,6 +325,26 @@ class App:
         last = item["messages"][-1] if item and item["messages"] else None
         self.retry_button.config(state="normal" if self._can_start_reply() and
                                  last and last["role"] == "user" else "disabled")
+
+    def _show_history_turn(self, name, index):
+        """Bring one saved turn into view without editing the history."""
+        card = self.data["characters"].get(name)
+        if card is None or type(index) is not int or not 0 <= index < len(card["messages"]):
+            return False
+        self._activate_character(name)
+        if self.character_query.get():
+            self.character_query.set("")
+        if getattr(self, "_rendered_character", None) != name or (
+                len(getattr(self, "_turn_positions", ())) != len(card["messages"])):
+            self.refresh()
+        position = self._turn_positions[index]
+        self.history.tag_remove("jump_target", "1.0", "end")
+        self.history.tag_add("jump_target", position, f"{position} lineend")
+        self.history.mark_set("insert", position)
+        self.history.yview(position)
+        self.history.see(position)
+        self.history.focus_set()
+        return True
 
     def _send_shortcut(self, _event):
         self.send()
@@ -531,20 +555,8 @@ class App:
             selected = listing.curselection()
             if not selected:
                 return
-            # Recalculate text offsets from the exact same render rules as
-            # refresh(), including the optional greeting for empty chats.
-            index = selected[0] * chapter_size
-            offset = 0
-            for turn in messages[:index]:
-                speaker = "Ты" if turn.get("role") == "user" else name
-                offset += len(f"{speaker}: {turn.get('content', '')}\n\n")
-            if self._activate_character(name):
-                self.character_query.set("")
-                self.refresh()
-            self.history.see(f"1.0+{offset}c")
-            self.history.mark_set("insert", f"1.0+{offset}c")
-            self.history.focus_set()
-            dialog.destroy()
+            if self._show_history_turn(name, selected[0] * chapter_size):
+                dialog.destroy()
 
         def export_story():
             """Export the selected character's complete chaptered RP transcript."""
@@ -619,32 +631,22 @@ class App:
             if not selection:
                 return
             name, index, _, _ = matches[selection[0]]
-            card = self.data["characters"].get(name)
-            if card is None or index >= len(card.get("messages", [])):
+            if self._show_history_turn(name, index):
+                dialog.destroy()
+            else:
                 populate()
-                return
-            self._activate_character(name)
-            self.character_query.set("")
-            self.refresh()
-            offset = 0
-            for turn in card["messages"][:index]:
-                speaker = "Ты" if turn["role"] == "user" else name
-                offset += len(f"{speaker}: {turn['content']}\n\n")
-            self.history.see(f"1.0+{offset}c")
-            self.history.mark_set("insert", f"1.0+{offset}c")
-            self.history.focus_set()
-            dialog.destroy()
 
         query.trace_add("write", populate)
         listing.bind("<Double-Button-1>", jump)
+        listing.bind("<Return>", jump)
         tk.Button(dialog, text="Перейти к реплике", command=jump).pack(
             fill="x", padx=16, pady=(0, 14))
         entry.focus_set()
 
     def history_tools(self):
         """Search all turns; rewind only after explicit confirmation and backup."""
-        if not self.active or self.pending:
-            messagebox.showwarning("История", "Выбери персонажа и дождись ответа ИИ.")
+        if not self.active:
+            messagebox.showwarning("История", "Выбери персонажа.")
             return
         name = self.active
         dialog = tk.Toplevel(self.root)
@@ -674,6 +676,17 @@ class App:
             for index, role, preview in matches:
                 speaker = "Ты" if role == "user" else name
                 listing.insert("end", f"#{index + 1} {speaker}: {preview}")
+
+        def jump(_=None):
+            selected = listing.curselection()
+            if not selected:
+                return "break"
+            index, _, _ = matches[selected[0]]
+            if self._show_history_turn(name, index):
+                dialog.destroy()
+            else:
+                populate()
+            return "break"
 
         def rewind():
             selected = listing.curselection()
@@ -750,6 +763,10 @@ class App:
             self.status.config(text=f"Новая ветка «{new_name}» создана; исходный чат сохранён")
             dialog.destroy()
 
+        listing.bind("<Double-Button-1>", jump)
+        listing.bind("<Return>", jump)
+        tk.Button(dialog, text="Перейти к реплике", command=jump).pack(
+            fill="x", padx=12, pady=(0, 6))
         tk.Button(dialog, text="✦ Создать новую ветку без удаления истории",
                   command=branch).pack(fill="x", padx=12, pady=(0, 6))
         query.trace_add("write", populate)
