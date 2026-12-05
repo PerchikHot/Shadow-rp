@@ -10,6 +10,7 @@ from rp_storage import (load_data, save_data, create_import_checkpoint,
                         load_last_character, remember_last_character)
 from rp_bookmarks import (Bookmark, create_bookmark, load_bookmarks, resolve_bookmark,
                           save_bookmarks, set_bookmark)
+from rp_scene_export import scene_text, write_scene
 from rp_context import build_rp_messages, validate_endpoint
 from rp_memory import pin_last_exchange
 from rp_lorebook import parse_lorebook
@@ -637,9 +638,10 @@ class App:
         dialog.transient(self.root)
         tk.Label(dialog, text="ЗАКЛАДКИ СЦЕН", bg=BG, fg=BLUE,
                  font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=16, pady=(14, 5))
-        tk.Label(dialog, text="Добавляй закладки из поиска по истории. Они остаются на этом устройстве.",
+        tk.Label(dialog, text="Выбери одну закладку для одной реплики или две с Ctrl, чтобы сохранить отрывок между ними.",
                  bg=BG, fg=FG, wraplength=480, justify="left").pack(anchor="w", padx=16)
-        listing = tk.Listbox(dialog, bg=PANEL, fg=FG, selectbackground="#23539a")
+        listing = tk.Listbox(dialog, bg=PANEL, fg=FG, selectbackground="#23539a",
+                             selectmode=tk.EXTENDED, exportselection=False)
         listing.pack(fill="both", expand=True, padx=16, pady=10)
         caption = tk.Label(dialog, bg=BG, fg=FG)
         caption.pack(anchor="w", padx=16)
@@ -654,7 +656,7 @@ class App:
 
         def chosen():
             selection = listing.curselection()
-            return displayed[selection[0]] if selection else None
+            return displayed[selection[0]] if len(selection) == 1 else None
 
         def jump(_=None):
             mark = chosen()
@@ -680,10 +682,35 @@ class App:
             self.scene_bookmarks = updated
             populate()
 
+        def export_excerpt():
+            selected = [displayed[index] for index in listing.curselection()]
+            try:
+                first, last, content = scene_text(self.data["characters"], selected)
+            except ValueError as exc:
+                caption.config(text=str(exc))
+                return
+            destination = filedialog.asksaveasfilename(
+                parent=dialog, title=f"Сохранить только реплики #{first}–#{last}",
+                defaultextension=".txt", initialfile=f"shadow-rp-{first}-{last}.txt",
+                filetypes=[("Текст UTF-8", "*.txt")])
+            if not destination:
+                return
+            try:
+                write_scene(Path(destination), DATA.parent, content)
+            except FileExistsError:
+                caption.config(text="Файл уже существует. Выбери новое имя.")
+                return
+            except (OSError, ValueError, RuntimeError) as exc:
+                caption.config(text=str(exc))
+                return
+            caption.config(text=f"Сохранены только реплики #{first}–#{last}.")
+
         toolbar = tk.Frame(dialog, bg=BG)
         toolbar.pack(fill="x", padx=16, pady=(6, 12))
         tk.Button(toolbar, text="Перейти к закладке", command=jump).pack(side="left", padx=(0, 8))
-        tk.Button(toolbar, text="Убрать закладку", command=remove).pack(side="left")
+        tk.Button(toolbar, text="Убрать закладку", command=remove).pack(side="left", padx=(0, 8))
+        tk.Button(toolbar, text="Сохранить отрывок (.txt)",
+                  command=export_excerpt).pack(side="left")
         listing.bind("<Return>", jump)
         listing.bind("<Double-Button-1>", jump)
         populate()
