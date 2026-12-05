@@ -8,6 +8,8 @@ from rp_backup import (encode_backup, decode_backup, merge_backups,
                        merge_backups_as_copies, export_character, MAX_BYTES)
 from rp_storage import (load_data, save_data, create_import_checkpoint,
                         load_last_character, remember_last_character)
+from rp_bookmarks import (Bookmark, create_bookmark, load_bookmarks, resolve_bookmark,
+                          save_bookmarks, set_bookmark)
 from rp_context import build_rp_messages, validate_endpoint
 from rp_memory import pin_last_exchange
 from rp_lorebook import parse_lorebook
@@ -74,6 +76,7 @@ class App:
     def __init__(self, root):
         self.root = root
         self.data, self.recovered_backup = load_data(DATA)
+        self.scene_bookmarks = load_bookmarks(DATA)
         self.pending = 0
         self._active_reply_id = None
         self._reply_workers = set()
@@ -144,6 +147,7 @@ class App:
         tk.Button(actions_inner, text="Поиск и откат диалога", command=self.history_tools).pack(fill="x", padx=10, pady=5)
         tk.Button(actions_inner, text="⌕ Поиск по всем историям", command=self.global_history_search).pack(fill="x", padx=10, pady=5)
         tk.Button(actions_inner, text="▦ Главы истории", command=self.story_chapters).pack(fill="x", padx=10, pady=5)
+        tk.Button(actions_inner, text="Закладки сцен", command=self.show_bookmarks).pack(fill="x", padx=10, pady=5)
         tk.Button(actions_inner, text="Экспорт персонажа", command=self.export_active_character).pack(fill="x", padx=10, pady=5)
         tk.Button(actions_inner, text="Экспорт чатов", command=self.export_chats).pack(fill="x", padx=10, pady=5)
         tk.Button(actions_inner, text="Импорт чатов", command=self.import_chats).pack(fill="x", padx=10, pady=5)
@@ -595,6 +599,96 @@ class App:
         listing.selection_set(0)
         show_chapter()
 
+    def _add_scene_bookmark(self, name, index, parent):
+        characters = self.data["characters"]
+        try:
+            # Confirm the same anchor after the naming dialog: the latest
+            # request may have added a reply while the prompt was open.
+            anchor = create_bookmark(characters, name, index, "Закладка")
+        except ValueError as exc:
+            messagebox.showwarning("Закладки сцен", str(exc), parent=parent)
+            return
+        raw = characters[name]["messages"][index]["content"]
+        example = " ".join(raw.split())[:100]
+        label = simpledialog.askstring("Новая закладка",
+            f"{name} • #{index + 1}\n{example}\n\nНазови эту сцену:",
+            parent=parent)
+        if label is None:
+            return
+        try:
+            current = self.data["characters"]
+            if resolve_bookmark(current, anchor) is None:
+                raise ValueError("История изменилась. Выбери реплику заново.")
+            mark = create_bookmark(current, name, index, label)
+            updated = set_bookmark(self.scene_bookmarks, mark)
+            save_bookmarks(DATA, updated)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Закладки сцен", str(exc), parent=parent)
+            return
+        self.scene_bookmarks = updated
+        self.status.config(text=f"Закладка «{mark.label}» сохранена на этом устройстве")
+
+    def show_bookmarks(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Shadow RP • Закладки сцен")
+        dialog.geometry("710x450")
+        dialog.minsize(520, 320)
+        dialog.configure(bg=BG)
+        dialog.transient(self.root)
+        tk.Label(dialog, text="ЗАКЛАДКИ СЦЕН", bg=BG, fg=BLUE,
+                 font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=16, pady=(14, 5))
+        tk.Label(dialog, text="Добавляй закладки из поиска по истории. Они остаются на этом устройстве.",
+                 bg=BG, fg=FG, wraplength=480, justify="left").pack(anchor="w", padx=16)
+        listing = tk.Listbox(dialog, bg=PANEL, fg=FG, selectbackground="#23539a")
+        listing.pack(fill="both", expand=True, padx=16, pady=10)
+        caption = tk.Label(dialog, bg=BG, fg=FG)
+        caption.pack(anchor="w", padx=16)
+        displayed: list[Bookmark] = []
+
+        def populate():
+            displayed[:] = self.scene_bookmarks
+            listing.delete(0, "end")
+            for mark in displayed:
+                listing.insert("end", f"{mark.label}   •   {mark.character} #{mark.index + 1}")
+            caption.config(text=f"Закладок: {len(displayed)}" if displayed else "Закладок пока нет.")
+
+        def chosen():
+            selection = listing.curselection()
+            return displayed[selection[0]] if selection else None
+
+        def jump(_=None):
+            mark = chosen()
+            if mark is None:
+                return "break"
+            index = resolve_bookmark(self.data["characters"], mark)
+            if index is not None and self._show_history_turn(mark.character, index):
+                dialog.destroy()
+            else:
+                caption.config(text="Этой версии сцены больше нет. История не изменена.")
+            return "break"
+
+        def remove():
+            mark = chosen()
+            if mark is None or mark not in self.scene_bookmarks:
+                return
+            updated = [item for item in self.scene_bookmarks if item != mark]
+            try:
+                save_bookmarks(DATA, updated)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Закладки сцен", str(exc), parent=dialog)
+                return
+            self.scene_bookmarks = updated
+            populate()
+
+        toolbar = tk.Frame(dialog, bg=BG)
+        toolbar.pack(fill="x", padx=16, pady=(6, 12))
+        tk.Button(toolbar, text="Перейти к закладке", command=jump).pack(side="left", padx=(0, 8))
+        tk.Button(toolbar, text="Убрать закладку", command=remove).pack(side="left")
+        listing.bind("<Return>", jump)
+        listing.bind("<Double-Button-1>", jump)
+        populate()
+        listing.focus_set()
+
     def global_history_search(self):
         """Find a scene across characters and jump to the exact saved turn."""
         dialog = tk.Toplevel(self.root)
@@ -636,10 +730,18 @@ class App:
             else:
                 populate()
 
+        def bookmark():
+            selection = listing.curselection()
+            if selection:
+                name, index, _, _ = matches[selection[0]]
+                self._add_scene_bookmark(name, index, dialog)
+
         query.trace_add("write", populate)
         listing.bind("<Double-Button-1>", jump)
         listing.bind("<Return>", jump)
         tk.Button(dialog, text="Перейти к реплике", command=jump).pack(
+            fill="x", padx=16, pady=(0, 6))
+        tk.Button(dialog, text="Поставить закладку", command=bookmark).pack(
             fill="x", padx=16, pady=(0, 14))
         entry.focus_set()
 
@@ -766,6 +868,13 @@ class App:
         listing.bind("<Double-Button-1>", jump)
         listing.bind("<Return>", jump)
         tk.Button(dialog, text="Перейти к реплике", command=jump).pack(
+            fill="x", padx=12, pady=(0, 6))
+        def bookmark():
+            selected = listing.curselection()
+            if selected:
+                self._add_scene_bookmark(name, matches[selected[0]][0], dialog)
+
+        tk.Button(dialog, text="Поставить закладку", command=bookmark).pack(
             fill="x", padx=12, pady=(0, 6))
         tk.Button(dialog, text="✦ Создать новую ветку без удаления истории",
                   command=branch).pack(fill="x", padx=12, pady=(0, 6))
