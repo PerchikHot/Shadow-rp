@@ -46,7 +46,7 @@ class BookmarkBranchUITest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             data = Path(directory) / "chats.json"
             save_data(data, sample())
-            original = load_data(data)
+            original = load_data(data)[0]
             marks = [create_bookmark(original["characters"], "Проводник", i, label)
                      for i, label in ((1, "Сцена у маяка"), (2, "Причал"))]
             save_bookmarks(data, marks)
@@ -70,7 +70,7 @@ class BookmarkBranchUITest(unittest.TestCase):
                     listing.selection_set(mark_row)
                     with patch.object(rp_chat.messagebox, "askyesno", return_value=False):
                         button.invoke()
-                    self.assertEqual(load_data(data), original)
+                    self.assertEqual(load_data(data)[0], original)
 
                     def changed_during_confirmation(*_args, **_kwargs):
                         app.data["characters"]["Проводник"]["messages"][1]["content"] = "Старая метка."
@@ -79,11 +79,11 @@ class BookmarkBranchUITest(unittest.TestCase):
                     with patch.object(rp_chat.messagebox, "askyesno",
                                       side_effect=changed_during_confirmation):
                         button.invoke()
-                    self.assertEqual(load_data(data), original)
+                    self.assertEqual(load_data(data)[0], original)
                     app.data = copy.deepcopy(original)
                     with patch.object(rp_chat.messagebox, "askyesno", return_value=True):
                         button.invoke()
-                    stored = load_data(data)
+                    stored = load_data(data)[0]
                     self.assertEqual(stored["characters"]["Проводник"],
                                      original["characters"]["Проводник"])
                     name = "Проводник (ветка 2)"
