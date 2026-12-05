@@ -89,15 +89,26 @@ def branch_from_user_turn(data: dict, character: str, turn_index: int):
     memories can mention events later in the original timeline, so the branch
     deliberately starts with empty pinned memory; the original is untouched.
     """
+    return _branch_at_turn(data, character, turn_index, player_only=True)
+
+
+def branch_from_saved_turn(data: dict, character: str, turn_index: int):
+    """Continue separately from a bookmarked player *or* character message."""
+    return _branch_at_turn(data, character, turn_index, player_only=False)
+
+
+def _branch_at_turn(data, character, turn_index, *, player_only):
     clean = validate_backup(data)
     if character not in clean["characters"]:
         raise ValueError("Персонаж не найден")
     messages = clean["characters"][character]["messages"]
-    if (type(turn_index) is not int or not 0 <= turn_index < len(messages)
-            or messages[turn_index]["role"] != "user"):
-        raise ValueError("Выбери реплику игрока для новой ветки")
-    if turn_index == len(messages) - 1:
-        raise ValueError("Для новой ветки выбери более раннюю реплику")
+    if type(turn_index) is not int or not 0 <= turn_index < len(messages):
+        raise ValueError("Выбранная реплика не найдена")
+    if player_only:
+        if messages[turn_index]["role"] != "user":
+            raise ValueError("Выбери реплику игрока для новой ветки")
+        if turn_index == len(messages) - 1:
+            raise ValueError("Для новой ветки выбери более раннюю реплику")
     occupied = {name.casefold() for name in clean["characters"]}
     new_name = None
     for number in range(2, 202):
