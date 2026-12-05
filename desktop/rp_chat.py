@@ -14,7 +14,8 @@ from rp_scene_export import scene_text, write_scene
 from rp_context import build_rp_messages, validate_endpoint
 from rp_memory import pin_last_exchange
 from rp_lorebook import parse_lorebook
-from rp_history import search_dialogue, rewind_to_user_turn, branch_from_user_turn
+from rp_history import (search_dialogue, rewind_to_user_turn, branch_from_user_turn,
+                        branch_from_saved_turn)
 from rp_reply_safety import card_context, can_apply_reply
 from rp_transport import chat_completion
 from rp_scenarios import SCENARIOS, scenario_by_index
@@ -633,7 +634,7 @@ class App:
         dialog = tk.Toplevel(self.root)
         dialog.title("Shadow RP • Закладки сцен")
         dialog.geometry("710x450")
-        dialog.minsize(520, 320)
+        dialog.minsize(520, 365)
         dialog.configure(bg=BG)
         dialog.transient(self.root)
         tk.Label(dialog, text="ЗАКЛАДКИ СЦЕН", bg=BG, fg=BLUE,
@@ -682,6 +683,44 @@ class App:
             self.scene_bookmarks = updated
             populate()
 
+        def branch_here():
+            mark = chosen()
+            if mark is None:
+                caption.config(text="Для новой ветки выбери одну закладку.")
+                return
+            if self.pending:
+                caption.config(text="Дождись ответа или останови ожидание перед созданием ветки.")
+                return
+            if (mark not in self.scene_bookmarks or
+                    resolve_bookmark(self.data["characters"], mark) is None):
+                caption.config(text="Этой версии сцены больше нет. История не изменена.")
+                return
+            if not messagebox.askyesno(
+                "Новая ветка из закладки",
+                f"Создать отдельную историю до реплики #{mark.index + 1} включительно?\n"
+                "Исходная история не изменится. Закреплённая память новой ветки будет пустой.",
+                parent=dialog,
+            ):
+                return
+            # A nested dialog can let the current story change. Recheck the
+            # bookmark and build from the latest live data before saving.
+            index = resolve_bookmark(self.data["characters"], mark)
+            if self.pending or mark not in self.scene_bookmarks or index is None:
+                caption.config(text="История изменилась. Выбери актуальную закладку.")
+                return
+            try:
+                candidate, name = branch_from_saved_turn(self.data, mark.character, index)
+                save(candidate)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Не удалось создать ветку", str(exc), parent=dialog)
+                return
+            self.data = candidate
+            self._activate_character(name)
+            self.character_query.set("")
+            self.refresh()
+            self.status.config(text=f"Открыта новая ветка «{name}». Исходная история сохранена.")
+            dialog.destroy()
+
         def export_excerpt():
             selected = [displayed[index] for index in listing.curselection()]
             try:
@@ -705,6 +744,8 @@ class App:
                 return
             caption.config(text=f"Сохранены только реплики #{first}–#{last}.")
 
+        tk.Button(dialog, text="Начать новую ветку отсюда",
+                  command=branch_here).pack(fill="x", padx=16, pady=(6, 0))
         toolbar = tk.Frame(dialog, bg=BG)
         toolbar.pack(fill="x", padx=16, pady=(6, 12))
         tk.Button(toolbar, text="Перейти к закладке", command=jump).pack(side="left", padx=(0, 8))
