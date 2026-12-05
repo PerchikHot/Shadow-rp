@@ -1,0 +1,57 @@
+name: Shadow RP scene excerpt export preview (Windows)
+on:
+  push:
+    branches: [dot/shadow-rp-scene-export-dec05]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify desktop regressions
+        run: python -m unittest discover -s desktop -p "test_*.py" -v
+      - name: Build a separate test-profile executable
+        shell: pwsh
+        run: |
+          python -m pip install pillow pyinstaller pefile
+          python tools/build_icons.py
+          @'
+          from pathlib import Path
+          import sys
+          import rp_chat
+
+          if __name__ == "__main__":
+              rp_chat.DATA = Path(rp_chat.DATA).with_name("chats.json").parent.with_name(
+                  "ShadowRP-SceneExportTest") / "chats.json"
+              root = rp_chat.tk.Tk()
+              app = rp_chat.App(root)
+              if "--smoke" in sys.argv:
+                  assert not app.pending
+                  assert isinstance(app.scene_bookmarks, list)
+                  assert app.stop_reply_button.cget("state") == "disabled"
+                  root.after(300, root.destroy)
+              root.mainloop()
+          '@ | Set-Content -Encoding utf8 desktop/shadow_rp_scene_export_test_entry.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --icon assets/ShadowRP.ico --name ShadowRP-Scene-Export-Test desktop/shadow_rp_scene_export_test_entry.py
+          python -c "import pefile; p=pefile.PE(r'dist/ShadowRP-Scene-Export-Test.exe'); assert p.FILE_HEADER.Machine == 0x8664; assert any(x.id == 14 for x in p.DIRECTORY_ENTRY_RESOURCE.entries)"
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid packaged EXE' }
+          $process = Start-Process -FilePath (Resolve-Path 'dist/ShadowRP-Scene-Export-Test.exe') -ArgumentList '--smoke' -PassThru
+          if (!$process.WaitForExit(20000)) {
+            taskkill /PID $process.Id /T /F
+            throw 'Packaged Shadow RP smoke did not exit'
+          }
+          if ($process.ExitCode -ne 0) { throw "Packaged app startup failed: $($process.ExitCode)" }
+          Get-FileHash dist/ShadowRP-Scene-Export-Test.exe -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShadowRP-Windows-Scene-Export-Test
+          path: dist/ShadowRP-Scene-Export-Test.exe
+          if-no-files-found: error
+          retention-days: 14
