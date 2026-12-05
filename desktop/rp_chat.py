@@ -15,7 +15,7 @@ from rp_context import build_rp_messages, validate_endpoint
 from rp_memory import pin_last_exchange
 from rp_lorebook import parse_lorebook
 from rp_history import (search_dialogue, rewind_to_user_turn, branch_from_user_turn,
-                        branch_from_saved_turn)
+                        branch_from_saved_turn, fresh_story_from_card)
 from rp_reply_safety import card_context, can_apply_reply
 from rp_transport import chat_completion
 from rp_scenarios import SCENARIOS, scenario_by_index
@@ -137,6 +137,8 @@ class App:
         actions_canvas.bind("<Configure>", lambda event: actions_canvas.itemconfigure(
             actions_window, width=event.width))
         tk.Button(actions_inner, text="+ Персонаж", command=self.add).pack(fill="x", padx=10, pady=5)
+        tk.Button(actions_inner, text="Новая история с персонажем",
+                  command=self.start_fresh_story).pack(fill="x", padx=10, pady=5)
         tk.Button(actions_inner, text="Описание персонажа", command=self.edit).pack(fill="x", padx=10, pady=5)
         tk.Button(actions_inner, text="Внешность", command=lambda: self.edit_field("appearance", "Внешность", "Внешность, одежда, особенности:")).pack(fill="x", padx=10, pady=5)
         tk.Button(actions_inner, text="Приветствие", command=lambda: self.edit_field("greeting", "Приветствие", "Первая реплика персонажа:")).pack(fill="x", padx=10, pady=5)
@@ -394,6 +396,35 @@ class App:
             self.data = candidate
             self._activate_character(name)
             self.refresh()
+
+    def start_fresh_story(self):
+        source = self.active
+        if source is None or self.pending:
+            self.status.config(text="Выбери персонажа и дождись ответа или останови ожидание.")
+            return
+        new_name = simpledialog.askstring(
+            "Новая история с персонажем",
+            "Название новой истории. Карточка и лорбук сохранятся, "
+            "старые реплики, сценарий и память не перенесутся.",
+            initialvalue=source[:83].rstrip() + " (новая история)",
+            parent=self.root,
+        )
+        if new_name is None:
+            return
+        if self.pending or self.active != source:
+            self.status.config(text="Активная история изменилась. Новая история не создана.")
+            return
+        try:
+            candidate, name = fresh_story_from_card(self.data, source, new_name)
+            save(candidate)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Не удалось создать историю", str(exc), parent=self.root)
+            return
+        self.data = candidate
+        self._activate_character(name)
+        self.character_query.set("")
+        self.refresh()
+        self.status.config(text=f"Открыта новая история «{name}». Исходный чат сохранён.")
 
     def edit(self):
         if not self.active:

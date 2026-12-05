@@ -124,3 +124,23 @@ def _branch_at_turn(data, character, turn_index, *, player_only):
     clean["characters"][new_name] = copy
     encode_backup(clean)
     return clean, new_name
+
+
+def fresh_story_from_card(data: dict, character: str, new_name: str):
+    """Start with the reusable card, not the prior story or its context."""
+    clean = validate_backup(data)
+    if character not in clean["characters"]:
+        raise ValueError("Персонаж не найден")
+    if not isinstance(new_name, str):
+        raise ValueError("Введите название новой истории")
+    name = new_name.strip()
+    if not name:
+        raise ValueError("Введите название новой истории")
+    if any(existing.casefold() == name.casefold() for existing in clean["characters"]):
+        raise ValueError("Такое имя уже занято")
+    source = clean["characters"][character]
+    fields = ("description", "appearance", "greeting", "protocol", "lorebook")
+    card = {field: source[field] for field in fields if field in source}
+    clean["characters"][name] = {**card, "scenario": "", "memory": "", "messages": []}
+    encode_backup(clean)
+    return clean, name
