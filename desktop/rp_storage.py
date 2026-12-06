@@ -115,3 +115,27 @@ def remember_last_character(chats_path: Path, name: str):
         _atomic_write(path, json.dumps(name, ensure_ascii=False).encode("utf-8"))
     except (OSError, ValueError):
         pass
+
+
+def load_drafts(chats_path: Path, characters):
+    """Read local, unsent text only; it is never imported or exported with chats."""
+    try:
+        with chats_path.with_name("drafts.json").open("rb") as stream:
+            raw = stream.read(MAX_BYTES + 1)
+        if len(raw) <= MAX_BYTES:
+            drafts = json.loads(raw.decode("utf-8"))
+            if isinstance(drafts, dict):
+                return {name: text for name, text in drafts.items()
+                        if name in characters and isinstance(text, str) and text.strip()}
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {}
+
+
+def save_drafts(chats_path: Path, drafts):
+    raw = json.dumps({name: text for name, text in drafts.items() if isinstance(text, str) and text.strip()},
+                     ensure_ascii=False).encode("utf-8")
+    if len(raw) > MAX_BYTES:
+        raise ValueError("черновики занимают больше 8 МБ")
+    chats_path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(chats_path.with_name("drafts.json"), raw)

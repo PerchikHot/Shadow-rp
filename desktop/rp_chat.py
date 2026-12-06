@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox, simpledialog, scrolledtext
 from rp_backup import (encode_backup, decode_backup, merge_backups,
                        merge_backups_as_copies, export_character, MAX_BYTES)
 from rp_storage import (load_data, save_data, create_import_checkpoint,
-                        load_last_character, remember_last_character)
+                        load_last_character, remember_last_character, load_drafts, save_drafts)
 from rp_bookmarks import (Bookmark, create_bookmark, load_bookmarks, resolve_bookmark,
                           save_bookmarks, set_bookmark)
 from rp_scene_export import scene_text, write_scene
@@ -82,7 +82,7 @@ class App:
         self.pending = 0
         self._active_reply_id = None
         self._reply_workers = set()
-        self.drafts = {}  # Unsent scene drafts, kept only in this session.
+        self._load_drafts()
         self.active = load_last_character(DATA, self.data["characters"])
         root.title("Shadow RP — ИИ-ролевой чат")
         root.geometry("1050x700")
@@ -193,11 +193,17 @@ class App:
                              font=("Segoe UI", 11), wrap="word", height=4,
                              undo=True, relief="flat", padx=8, pady=6)
         self.entry.pack(side="left", fill="both", expand=True)
+        if self.active is not None:
+            self.entry.insert("1.0", self.drafts.get(self.active, ""))
+        self.entry.edit_reset()
+        self.entry.edit_modified(False)
+        self.entry.bind("<<Modified>>", self._schedule_drafts)
+        root.protocol("WM_DELETE_WINDOW", self._close)
         self.entry.bind("<Control-Return>", self._send_shortcut)
         self.entry.bind("<Control-KP_Enter>", self._send_shortcut)
         self.button = tk.Button(bottom, text="Отправить ИИ", command=self.send)
         self.button.pack(side="left", padx=6)
-        tk.Label(main, text="Ctrl+Enter — отправить  •  Enter — новая строка  •  черновик при смене персонажа",
+        tk.Label(main, text="Ctrl+Enter — отправить  •  Enter — новая строка  •  черновик сохраняется на этом компьютере",
                  bg=BG, fg="#9DB8D9", font=("Segoe UI", 9)).pack(anchor="w")
         self.retry_button = tk.Button(bottom, text="Повторить ответ", command=self.retry_last, state="disabled")
         self.retry_button.pack(side="left", padx=3)
@@ -358,6 +364,49 @@ class App:
         self.send()
         return "break"
 
+    def _load_drafts(self):
+        self.drafts = load_drafts(DATA, self.data["characters"])
+        self._draft_snapshot = dict(self.drafts)
+        self._draft_timer = None
+
+    def _schedule_drafts(self, _event):
+        if not self.entry.edit_modified():
+            return
+        self.entry.edit_modified(False)
+        if self._draft_timer is not None:
+            self.root.after_cancel(self._draft_timer)
+        self._draft_timer = self.root.after(350, self._flush_drafts)
+
+    def _flush_drafts(self):
+        if self._draft_timer is not None:
+            self.root.after_cancel(self._draft_timer)
+            self._draft_timer = None
+        if self.active is not None:
+            text = self.entry.get("1.0", "end-1c")
+            if text.strip():
+                self.drafts[self.active] = text
+            else:
+                self.drafts.pop(self.active, None)
+        return self._save_drafts()
+
+    def _save_drafts(self):
+        if "_draft_snapshot" not in self.__dict__ or self._draft_snapshot == self.drafts:
+            return
+        try:
+            save_drafts(DATA, self.drafts)
+        except (OSError, ValueError) as exc:
+            self.status.config(text=f"Не удалось сохранить черновик: {exc}")
+            return False
+        self._draft_snapshot = dict(self.drafts)
+
+    def _close(self):
+        # Flush the final keystroke, including one still in the debounce window.
+        if self._flush_drafts() is False and not messagebox.askyesno(
+                "Черновик не сохранён", "Закрыть приложение без сохранения черновика?",
+                parent=self.root):
+            return
+        self.root.destroy()
+
     def _activate_character(self, name, *, remember=True):
         """Keep unsent text and undo history out of other character chats."""
         if name is not None and name not in self.data["characters"]:
@@ -370,6 +419,7 @@ class App:
             self.entry.delete("1.0", "end")
             self.entry.insert("1.0", self.drafts.get(name, ""))
             self.entry.edit_reset()
+            self._save_drafts()
         if remember and name is not None:
             remember_last_character(DATA, name)
         return changed
@@ -1029,6 +1079,7 @@ class App:
             return
         self.entry.delete("1.0", "end")
         self.drafts.pop(name, None)
+        self._save_drafts()
         self._request_reply(name, item)
 
     def retry_last(self):
