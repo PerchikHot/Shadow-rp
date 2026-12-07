@@ -12,7 +12,7 @@ from rp_bookmarks import (Bookmark, create_bookmark, load_bookmarks, resolve_boo
                           save_bookmarks, set_bookmark)
 from rp_scene_export import scene_text, write_scene
 from rp_context import build_rp_messages, validate_endpoint
-from rp_memory import pin_last_exchange
+from rp_memory import exchange_at, pin_last_exchange
 from rp_lorebook import parse_lorebook
 from rp_history import (search_dialogue, rewind_to_user_turn, branch_from_user_turn,
                         branch_from_saved_turn, fresh_story_from_card)
@@ -581,30 +581,55 @@ class App:
 
     def pin_scene(self):
         """Only the player's explicit approval can change long-term memory."""
-        if self.pending or not self.active:
-            messagebox.showwarning("Память", "Дождись ответа ИИ и выбери персонажа.")
+        card = self.data["characters"].get(self.active)
+        messages = card["messages"] if card else []
+        self._pin_memory_from_history(self.active, messages, len(messages) - 1, self.root)
+
+    def _pin_memory_from_history(self, name, messages, index, dialog):
+        card = self.data["characters"].get(name)
+        if self.pending or self.active != name or not card:
+            messagebox.showwarning("Память", "Открой нужную историю и дождись ответа ИИ.",
+                                   parent=dialog)
             return
-        item = self.data["characters"][self.active]
+        if card["messages"] is not messages:
+            messagebox.showwarning("Память", "История изменилась. Найди реплику заново.",
+                                   parent=dialog)
+            return
+        prior = card.get("memory", "")
         try:
-            proposed = pin_last_exchange(item.get("memory", ""), item["messages"])
+            pair = exchange_at(messages, index)
+            preview = pin_last_exchange("", pair)
+            proposed = pin_last_exchange(prior, pair)
         except ValueError as exc:
-            messagebox.showwarning("Память", str(exc))
+            messagebox.showwarning("Память", str(exc), parent=dialog)
             return
-        if proposed == item.get("memory", ""):
+        if proposed == prior:
             self.status.config(text="Эта сцена уже закреплена")
             return
         if not messagebox.askyesno(
-            "Закрепить сцену?",
-            "Добавить последние реплики игрока и персонажа в долговременную "
-            "память? Текст будет передаваться модели в следующих диалогах и "
-            "включаться в ручной экспорт.\n\n" + proposed[-800:],
-            parent=self.root,
+            "Закрепить выбранную сцену?",
+            f"Добавить этот отрывок в память истории «{name}»? "
+            "Текст будет передаваться настроенной модели в следующих запросах "
+            "и включаться в ручной экспорт.\n\n" + preview,
+            parent=dialog,
         ):
             return
-        item["memory"] = proposed
-        save(self.data)
-        self.status.config(text="Сцена закреплена вручную; память сохранена")
-
+        current = self.data["characters"].get(name)
+        if (self.pending or self.active != name or current is not card
+                or current["messages"] is not messages or current.get("memory", "") != prior):
+            messagebox.showwarning("Память", "История изменилась. Подтверди заново.",
+                                   parent=dialog)
+            return
+        candidate = {**self.data, "characters": {
+            **self.data["characters"], name: {**current, "memory": proposed},
+        }}
+        try:
+            save(candidate)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Ошибка сохранения", str(exc), parent=dialog)
+            return
+        self.data = candidate
+        self.status.config(text="Выбранная сцена закреплена в памяти этой истории")
 
     def story_chapters(self):
         """Browse a long RP story in chapters without rewriting any dialogue."""
@@ -932,14 +957,13 @@ class App:
                              font=("Segoe UI", 10))
         listing.pack(fill="both", expand=True, padx=12, pady=8)
         matches = []
+        shown_messages = []
 
         def populate(*_):
-            nonlocal matches
+            nonlocal matches, shown_messages
             card = self.data["characters"].get(name)
-            if card is None:
-                matches = []
-            else:
-                matches = search_dialogue(card["messages"], query.get()[:200])
+            shown_messages = card["messages"] if card else []
+            matches = search_dialogue(shown_messages, query.get()[:200])
             listing.delete(0, "end")
             for index, role, preview in matches:
                 speaker = "Ты" if role == "user" else name
@@ -1042,6 +1066,13 @@ class App:
 
         tk.Button(dialog, text="Поставить закладку", command=bookmark).pack(
             fill="x", padx=12, pady=(0, 6))
+        def pin_selected():
+            selected = listing.curselection()
+            if selected:
+                self._pin_memory_from_history(name, shown_messages, matches[selected[0]][0], dialog)
+
+        tk.Button(dialog, text="Закрепить выбранную сцену в памяти",
+                  command=pin_selected).pack(fill="x", padx=12, pady=(0, 6))
         tk.Button(dialog, text="✦ Создать новую ветку без удаления истории",
                   command=branch).pack(fill="x", padx=12, pady=(0, 6))
         query.trace_add("write", populate)
