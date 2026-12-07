@@ -59,3 +59,22 @@ class ContinueSceneTest(TestCase):
             self.assertEqual(continuation[-1], {"role": "user", "content": rp_chat.CONTINUE_SCENE})
             self.assertIn("Do not speak, decide, or act for the player", continuation[-1]["content"])
             self.assertEqual(self.scene, before)
+
+
+    def test_continuation_result_saves_only_when_same_scene_is_still_current(self):
+        from rp_reply_safety import can_apply_reply, card_context
+
+        context = card_context(self.item)
+        self.assertTrue(can_apply_reply(self.scene, deepcopy(self.scene), context, context,
+                                        continue_scene=True))
+        self.assertFalse(can_apply_reply(self.scene, deepcopy(self.scene), context, context))
+        self.assertFalse(can_apply_reply(self.scene, self.scene[:-1], context, context,
+                                         continue_scene=True))
+        self.assertFalse(can_apply_reply(self.scene, deepcopy(self.scene), context,
+                                         card_context({**self.item, "scenario": "New scene"}),
+                                         continue_scene=True))
+        self.assertFalse(can_apply_reply(self.scene[:-1], self.scene[:-1], context, context,
+                                         continue_scene=True))
+        self.assertFalse(can_apply_reply([], [], context, context, continue_scene=True))
+        greeting = card_context({"greeting": "A bell rings."})
+        self.assertTrue(can_apply_reply([], [], greeting, greeting, continue_scene=True))

@@ -16,7 +16,7 @@ from rp_memory import pin_last_exchange
 from rp_lorebook import parse_lorebook
 from rp_history import (search_dialogue, rewind_to_user_turn, branch_from_user_turn,
                         branch_from_saved_turn, fresh_story_from_card)
-from rp_reply_safety import card_context, can_apply_reply
+from rp_reply_safety import card_context, can_apply_reply, has_continuation_anchor
 from rp_transport import chat_completion
 from rp_scenarios import SCENARIOS, scenario_by_index
 
@@ -1112,10 +1112,7 @@ class App:
     def _has_scene_anchor(item):
         if item is None:
             return False
-        messages = item["messages"]
-        if messages:
-            return messages[-1]["role"] == "assistant"
-        return bool(item.get("greeting", "").strip())
+        return has_continuation_anchor(item["messages"], item.get("greeting", ""))
 
     def continue_scene(self):
         if not self._can_start_reply() or not self.active:
@@ -1169,7 +1166,8 @@ class App:
                 current = self.data["characters"].get(name)
                 applicable = (current is item and
                               can_apply_reply(snapshot, current.get("messages"),
-                                              expected_context, card_context(current)))
+                                              expected_context, card_context(current),
+                                              continue_scene=continue_scene))
                 save_error = None
                 if answer and applicable:
                     try:

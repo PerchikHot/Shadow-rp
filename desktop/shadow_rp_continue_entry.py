@@ -26,7 +26,10 @@ def smoke(mode):
 
     root = rp_chat.tk.Tk()
     root.withdraw()
-    root.report_callback_exception = lambda _cls, val, tb: (_ for _ in ()).throw(val.with_traceback(tb))
+    def propagate_callback_error(_exception_type, exception, tb):
+        raise exception.with_traceback(tb)
+
+    root.report_callback_exception = propagate_callback_error
     app = rp_chat.App(root)
     assert app.active == NAME
     expected = [*SCENE, {"role": "assistant", "content": RESULT}]
@@ -92,7 +95,8 @@ def smoke(mode):
             assert DRAFT not in json.dumps(payload, ensure_ascii=False)
             assert requests.empty()
             assert app.entry.get("1.0", "end-1c") == DRAFT
-            assert load_data(rp_chat.DATA)[0]["characters"][NAME]["messages"] == expected
+            assert load_data(rp_chat.DATA)[0]["characters"][NAME]["messages"] == expected, (
+                f"Continuation did not persist (UI status: {app.status.cget('text')})")
             assert rp_chat.CONTINUE_SCENE not in app.history.get("1.0", "end-1c")
             app._close()
         finally:
