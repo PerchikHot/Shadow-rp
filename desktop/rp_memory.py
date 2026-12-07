@@ -54,3 +54,20 @@ def pin_last_exchange(memory: str, messages: list[dict]) -> str:
     if len(updated) > MAX_PINNED_MEMORY:
         raise ValueError("Память заполнена. Сократи старые записи перед добавлением сцены.")
     return updated
+
+
+def exchange_at(messages: list[dict], index: int) -> list[dict]:
+    """Return only the adjacent player and first character reply at a saved turn."""
+    if (not isinstance(messages, list) or type(index) is not int
+            or not 0 <= index < len(messages) or not isinstance(messages[index], dict)):
+        raise ValueError("Выбери сохранённую реплику из завершённой сцены.")
+    role = messages[index].get("role")
+    if role not in ("user", "assistant"):
+        raise ValueError("Выбери реплику игрока или персонажа.")
+    start = index if role == "user" else index - 1
+    if not 0 <= start < len(messages) - 1:
+        raise ValueError("У этой реплики нет соседней реплики для закрепления.")
+    pair = messages[start:start + 2]
+    # Use the same validation and limits as the existing pin action.
+    pin_last_exchange("", pair)
+    return pair
