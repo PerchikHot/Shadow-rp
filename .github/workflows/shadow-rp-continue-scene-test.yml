@@ -1,0 +1,59 @@
+name: Shadow RP continue scene preview (Windows)
+on:
+  push:
+    branches: [dot/shadowrp-continue-scene-dec07]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify original missing action and run desktop regression suite
+        shell: pwsh
+        run: |
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          $env:PYTHONPATH = (Resolve-Path desktop)
+          try {
+            git checkout 6c2cd772827f447fdc89b4f1f70131f2ce314b22 -- desktop/rp_chat.py
+            python -m unittest test_rp_continue_scene.ContinueSceneTest.test_continue_has_own_action_and_leaves_draft_and_history *> baseline.log
+            $oldExit = $LASTEXITCODE
+            Get-Content baseline.log
+            if ($oldExit -eq 0 -or !(Select-String -Path baseline.log -Pattern 'AssertionError: False is not true : CONTINUE_ACTION_MISSING' -SimpleMatch)) { throw 'Baseline did not reproduce missing action' }
+          }
+          finally {
+            git restore --source=HEAD --staged --worktree desktop/rp_chat.py
+          }
+          python -m unittest discover -s desktop -p "test_*.py" -v
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop regressions failed' }
+      - name: Build x64 test EXE and exercise a loopback provider in two clean starts
+        shell: pwsh
+        run: |
+          python -m pip install pillow pyinstaller pefile
+          python tools/build_icons.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --icon assets/ShadowRP.ico --name ShadowRP-Continue-Scene-Test desktop/shadow_rp_continue_entry.py
+          if ($LASTEXITCODE -ne 0) { throw 'Preview build failed' }
+          python -c "import pefile; p=pefile.PE(r'dist/ShadowRP-Continue-Scene-Test.exe'); assert p.FILE_HEADER.Machine == 0x8664"
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid packaged EXE' }
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'ShadowRP-Continue-Clean-AppData'
+          New-Item -ItemType Directory -Path $env:APPDATA -Force | Out-Null
+          foreach ($phase in '--smoke-continue','--smoke-restore') {
+            $process = Start-Process -FilePath (Resolve-Path 'dist/ShadowRP-Continue-Scene-Test.exe') -ArgumentList $phase -WindowStyle Hidden -PassThru
+            if (!$process.WaitForExit(30000)) { $process.Kill(); throw "Packaged smoke timed out: $phase" }
+            if ($process.ExitCode -ne 0) { throw "Packaged smoke failed: $phase ($($process.ExitCode))" }
+          }
+          'SHADOW_RP_CONTINUED_AND_DRAFT_RESTORED_IN_EXE'
+          Get-FileHash dist/ShadowRP-Continue-Scene-Test.exe -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShadowRP-Windows-Continue-Scene-Test
+          path: dist/ShadowRP-Continue-Scene-Test.exe
+          if-no-files-found: error
+          retention-days: 14

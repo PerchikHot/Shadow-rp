@@ -22,6 +22,12 @@ from rp_scenarios import SCENARIOS, scenario_by_index
 
 DATA = Path(os.environ.get("APPDATA", str(Path.home()))) / "ShadowRP" / "chats.json"
 BG, PANEL, FG, BLUE = "#080f20", "#172640", "#edf5ff", "#60baff"
+CONTINUE_SCENE = (
+    "Continue the current scene from where it stopped. Add the next story beat "
+    "through your character or the environment without repeating the last reply. "
+    "Do not speak, decide, or act for the player. This is a continuation command, "
+    "not new player dialogue."
+)
 
 
 def filter_character_names(names, query):
@@ -65,13 +71,17 @@ def save(data):
 
 
 def generate(endpoint, api_key, model, description, messages, scenario="", memory="",
-             *, appearance="", greeting="", protocol="", lorebook=""):
+             *, appearance="", greeting="", protocol="", lorebook="", continue_scene=False):
     base = validate_endpoint(endpoint)
-    return chat_completion(
-        base, api_key, model,
-        build_rp_messages(description, scenario, memory, messages,
-                          appearance=appearance, greeting=greeting, protocol=protocol,
-                          lorebook=lorebook))
+    payload = build_rp_messages(
+        description, scenario, memory, messages,
+        appearance=appearance, greeting=greeting, protocol=protocol, lorebook=lorebook,
+        history_char_budget=24000 - (len(CONTINUE_SCENE) if continue_scene else 0))
+    if continue_scene:
+        # Providers that require a final user role get a request-only directive.
+        # It is never inserted in the persisted scene or the draft.
+        payload.append({"role": "user", "content": CONTINUE_SCENE})
+    return chat_completion(base, api_key, model, payload)
 
 
 class App:
@@ -203,10 +213,15 @@ class App:
         self.entry.bind("<Control-KP_Enter>", self._send_shortcut)
         self.button = tk.Button(bottom, text="Отправить ИИ", command=self.send)
         self.button.pack(side="left", padx=6)
-        tk.Label(main, text="Ctrl+Enter — отправить  •  Enter — новая строка  •  черновик сохраняется на этом компьютере",
-                 bg=BG, fg="#9DB8D9", font=("Segoe UI", 9)).pack(anchor="w")
         self.retry_button = tk.Button(bottom, text="Повторить ответ", command=self.retry_last, state="disabled")
         self.retry_button.pack(side="left", padx=3)
+        composer_actions = tk.Frame(main, bg=BG)
+        composer_actions.pack(fill="x")
+        self.continue_button = tk.Button(composer_actions, text="Продолжить диалог",
+                                         command=self.continue_scene, state="disabled")
+        self.continue_button.pack(side="right", padx=3)
+        tk.Label(composer_actions, text="Ctrl+Enter — отправить  •  Черновик сохранится",
+                 bg=BG, fg="#9DB8D9", font=("Segoe UI", 9)).pack(side="left")
         reply_status = tk.Frame(main, bg=BG)
         reply_status.pack(fill="x")
         self.status = tk.Label(reply_status, text="Подключи совместимый API или локальную модель", bg=BG, fg=BLUE)
@@ -339,6 +354,8 @@ class App:
         last = item["messages"][-1] if item and item["messages"] else None
         self.retry_button.config(state="normal" if self._can_start_reply() and
                                  last and last["role"] == "user" else "disabled")
+        self.continue_button.config(state="normal" if self._can_start_reply() and
+                                    self._has_scene_anchor(item) else "disabled")
 
     def _show_history_turn(self, name, index):
         """Bring one saved turn into view without editing the history."""
@@ -1059,7 +1076,7 @@ class App:
         self._active_reply_id = None
         self.pending = 0
         self._update_wait_buttons()
-        self.status.config(text=("Ожидание остановлено. Реплика сохранена." if self._can_start_reply()
+        self.status.config(text=("Ожидание остановлено. История сохранена." if self._can_start_reply()
                                  else "Ожидание остановлено. Старые запросы ещё завершаются."))
         self.refresh()
 
@@ -1091,7 +1108,24 @@ class App:
             return
         self._request_reply(name, item)
 
-    def _request_reply(self, name, item):
+    @staticmethod
+    def _has_scene_anchor(item):
+        if item is None:
+            return False
+        messages = item["messages"]
+        if messages:
+            return messages[-1]["role"] == "assistant"
+        return bool(item.get("greeting", "").strip())
+
+    def continue_scene(self):
+        if not self._can_start_reply() or not self.active:
+            return
+        name = self.active
+        item = self.data["characters"].get(name)
+        if self._has_scene_anchor(item):
+            self._request_reply(name, item, continue_scene=True)
+
+    def _request_reply(self, name, item, *, continue_scene=False):
         if not self._can_start_reply():
             return
         reply_id = object()
@@ -1099,7 +1133,7 @@ class App:
         self._active_reply_id = reply_id
         self.pending = 1
         self._update_wait_buttons()
-        self.status.config(text="ИИ отвечает…")
+        self.status.config(text="ИИ продолжает сцену…" if continue_scene else "ИИ отвечает…")
         self.refresh()
         endpoint, model, key = self.endpoint.get().strip(), self.model.get().strip(), self.key.get()
         snapshot = [dict(message) for message in item["messages"]]
@@ -1117,7 +1151,8 @@ class App:
                 answer = generate(endpoint, key, model, description, snapshot,
                                   scenario, memory, appearance=appearance,
                                   greeting=greeting, protocol=protocol,
-                                  lorebook=lorebook)
+                                  lorebook=lorebook,
+                                  **({"continue_scene": True} if continue_scene else {}))
                 error = None
             except Exception as exc:
                 answer, error = None, str(exc)
@@ -1148,6 +1183,7 @@ class App:
                     "Ответ не сохранён; можно повторить запрос" if save_error else
                     "Готово" if answer and applicable else
                     "Ответ устарел — история или карточка изменилась" if answer else
+                    "Ошибка подключения — сцену можно продолжить повторно" if continue_scene else
                     "Ошибка подключения — сообщение сохранено, можно повторить"))
                 self.refresh()
                 if save_error:
@@ -1162,7 +1198,8 @@ class App:
             self._active_reply_id = None
             self.pending = 0
             self._update_wait_buttons()
-            self.status.config(text="Не удалось начать запрос. Реплика сохранена; можно повторить.")
+            self.status.config(text=("Не удалось начать продолжение; можно повторить." if continue_scene
+                                     else "Не удалось начать запрос. Реплика сохранена; можно повторить."))
             self.refresh()
 
 
