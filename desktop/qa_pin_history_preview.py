@@ -3,6 +3,7 @@ import copy
 import os
 import sys
 import tkinter as tk
+import traceback
 from pathlib import Path
 from unittest.mock import patch
 
@@ -103,7 +104,17 @@ def qa(mode):
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--qa-pin":
-        qa(sys.argv[2])
+        mode = sys.argv[2]
+        if not os.environ.get("SHADOW_PIN_CI"):
+            raise SystemExit(2)
+        trace = rp_chat.DATA.parent / f"qa-{mode}.log"
+        trace.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            qa(mode)
+            trace.write_text("QA_OK:" + mode, encoding="utf-8")
+        except Exception:
+            trace.write_text(traceback.format_exc(), encoding="utf-8")
+            raise SystemExit(1)
     else:
         root = tk.Tk()
         rp_chat.App(root)
