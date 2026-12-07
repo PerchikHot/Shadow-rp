@@ -47,7 +47,11 @@ jobs:
           foreach ($phase in '--smoke-continue','--smoke-restore') {
             $process = Start-Process -FilePath (Resolve-Path 'dist/ShadowRP-Continue-Scene-Test.exe') -ArgumentList $phase -WindowStyle Hidden -PassThru
             if (!$process.WaitForExit(30000)) { $process.Kill(); throw "Packaged smoke timed out: $phase" }
-            if ($process.ExitCode -ne 0) { throw "Packaged smoke failed: $phase ($($process.ExitCode))" }
+            if ($process.ExitCode -ne 0) {
+              $errorLog = Join-Path $env:APPDATA 'ShadowRP-Continue-Scene-Test/smoke-error.txt'
+              if (Test-Path $errorLog) { Get-Content -Encoding UTF8 $errorLog }
+              throw "Packaged smoke failed: $phase ($($process.ExitCode))"
+            }
           }
           'SHADOW_RP_CONTINUED_AND_DRAFT_RESTORED_IN_EXE'
           Get-FileHash dist/ShadowRP-Continue-Scene-Test.exe -Algorithm SHA256

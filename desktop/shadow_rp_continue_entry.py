@@ -3,6 +3,7 @@ import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from queue import Queue
 import sys
+import traceback
 import threading
 
 import rp_chat
@@ -25,6 +26,7 @@ def smoke(mode):
 
     root = rp_chat.tk.Tk()
     root.withdraw()
+    root.report_callback_exception = lambda _cls, val, tb: (_ for _ in ()).throw(val.with_traceback(tb))
     app = rp_chat.App(root)
     assert app.active == NAME
     expected = [*SCENE, {"role": "assistant", "content": RESULT}]
@@ -101,7 +103,12 @@ def smoke(mode):
 if __name__ == "__main__":
     rp_chat.DATA = rp_chat.DATA.parent.with_name("ShadowRP-Continue-Scene-Test") / "chats.json"
     if len(sys.argv) > 1 and sys.argv[1] in {"--smoke-continue", "--smoke-restore"}:
-        smoke(sys.argv[1])
+        try:
+            smoke(sys.argv[1])
+        except Exception:
+            rp_chat.DATA.parent.mkdir(parents=True, exist_ok=True)
+            rp_chat.DATA.with_name("smoke-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            sys.exit(1)
     else:
         root = rp_chat.tk.Tk()
         rp_chat.App(root)
