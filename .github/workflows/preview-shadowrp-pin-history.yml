@@ -1,0 +1,65 @@
+name: Shadow RP old scene memory preview (Windows)
+on:
+  push:
+    branches: [dot/shadowrp-pin-old-exchange-dec07]
+permissions:
+  contents: read
+jobs:
+  windows-preview:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify old behavior on parent branch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PYTHONUTF8 = '1'
+          $env:SHADOW_PIN_CI = '1'
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'shadowrp-pin-baseline'
+          $base = Join-Path $env:RUNNER_TEMP 'shadowrp-pin-baseline-tree'
+          git worktree add --detach $base e166a6eb038d0fd603d8a95f7f13785d0c08359c
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline checkout failed' }
+          Copy-Item desktop/qa_pin_history_preview.py (Join-Path $base 'desktop')
+          python (Join-Path $base 'desktop/qa_pin_history_preview.py') --qa-pin baseline
+          $trace = Join-Path $env:APPDATA 'ShadowRP-Pin-History-Test/qa-baseline.log'
+          if (Test-Path $trace) { Get-Content $trace -Encoding UTF8 }
+          if ($LASTEXITCODE -ne 0 -or (Get-Content $trace -Raw) -ne 'QA_OK:baseline') { throw 'Baseline not reproduced' }
+      - name: Run the Windows regression suite
+        shell: pwsh
+        run: python -m unittest discover -s desktop -p "test_rp_*.py" -v
+      - name: Build Windowed preview
+        shell: pwsh
+        run: |
+          python -m pip install "pyinstaller==6.11.1"
+          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller install failed' }
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name ShadowRP-Old-Scene-Memory-Test desktop/qa_pin_history_preview.py
+          if ($LASTEXITCODE -ne 0) { throw 'Package failed' }
+      - name: Run packaged old-scene pin and cold restart
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'shadowrp-pin-packaged'
+          $env:SHADOW_PIN_CI = '1'
+          $exe = (Resolve-Path 'dist/ShadowRP-Old-Scene-Memory-Test.exe').Path
+          foreach($phase in @('write','restore')) {
+            $p = Start-Process -FilePath $exe -ArgumentList @('--qa-pin', $phase) -PassThru -WindowStyle Hidden
+            if(-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id; throw "Smoke timed out: $phase" }
+            $trace = Join-Path $env:APPDATA "ShadowRP-Pin-History-Test/qa-$phase.log"
+            if(Test-Path $trace) { Get-Content $trace -Encoding UTF8 }
+            if($p.ExitCode -ne 0 -or (Get-Content $trace -Raw) -ne "QA_OK:$phase") { throw "Smoke failed: $phase" }
+          }
+          Get-FileHash -Algorithm SHA256 $exe
+      - name: Upload the verified preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowRP-Old-Scene-Memory-Test-Windows-x64
+          path: dist/ShadowRP-Old-Scene-Memory-Test.exe
+          if-no-files-found: error
+          retention-days: 14
