@@ -1,0 +1,45 @@
+name: Android chapter dialog verification
+on:
+  push:
+    branches: [dot/android-chapter-dialog-dec14]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify the stale archive guard precedes deletion
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          code=Path('app/src/main/java/com/shadowrp/app/MainActivity.kt').read_text(encoding='utf-8')
+          body=code.split('private fun storyChapters(',1)[1].split('private fun rpRewindCheckpoint(',1)[0]
+          saved=body.index('val archiveVersion=chapters.toString()')
+          guard=body.index('if(current.toString()!=archiveVersion)')
+          abort=body.index('return@setPositiveButton',guard)
+          delete=body.index('if(j!=i)',guard)
+          write=body.index('writeStoryArchive(name,updated)',delete)
+          assert saved < guard < abort < delete < write
+          assert body.count('dialog.dismiss();storyChapters(name)') == 1
+          assert 'writeStoryArchive(name,fresh)\n    dialog.dismiss()' in body
+          print('Stale dialog cannot reach archive write; old dialog closes on save or delete.')
+          PY
+      - name: Install Gradle
+        run: |
+          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip -O /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /opt
+      - name: Prepare app icons and compile Android
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 tools/build_icons.py
+          python3 tools/build_icons.py --verify
+          /opt/gradle-8.9/bin/gradle testDebugUnitTest assembleDebug --no-daemon
+          test -s app/build/outputs/apk/debug/app-debug.apk
