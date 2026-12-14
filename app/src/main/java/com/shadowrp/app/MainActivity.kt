@@ -1339,6 +1339,8 @@ class MainActivity : Activity() {
  private fun storyChapters(name:String) {
   if(localPending.contains(name)){alert("Дождись ответа ИИ.");return}
   val chapters=try{readStoryArchive(name)}catch(e:Exception){alert("Не удалось открыть главы: "+e.message);return}
+  val archiveVersion=chapters.toString()
+  lateinit var dialog:AlertDialog
   val container=LinearLayout(this).apply{orientation=1;setPadding(dp(12),dp(8),dp(12),dp(8))}
   val title=EditText(this).apply{
    hint="Название главы";setSingleLine(true);setTextColor(Color.WHITE);setHintTextColor(muted)
@@ -1358,6 +1360,7 @@ class MainActivity : Activity() {
     fresh.put(JSONObject().put("title",label).put("created",System.currentTimeMillis())
      .put("snapshot",android.util.Base64.encodeToString(snapshot,android.util.Base64.NO_WRAP)))
     writeStoryArchive(name,fresh)
+    dialog.dismiss()
     storyChapters(name)
    }catch(e:Exception){alert("Не удалось сохранить главу: "+e.message)}
   })
@@ -1376,7 +1379,7 @@ class MainActivity : Activity() {
      .setMessage("Текущая переписка будет заменена сохранённой главой. Перед продолжением сохрани текущую ветку как отдельную главу.")
      .setPositiveButton("Восстановить"){_,_->
       if(localPending.isNotEmpty()){alert("Дождись ответа ИИ.");return@setPositiveButton}
-      try{applyRpImport(mapOf(name to card));chat(name)}
+      try{applyRpImport(mapOf(name to card));dialog.dismiss();chat(name)}
       catch(e:Exception){alert("Ошибка восстановления: "+e.message)}
      }.setNegativeButton("Отмена",null).show().also{styleDialog(it)}
    })
@@ -1385,14 +1388,18 @@ class MainActivity : Activity() {
      .setPositiveButton("Удалить"){_,_->
       try{
        val current=readStoryArchive(name)
+       if(current.toString()!=archiveVersion){
+        dialog.dismiss(); storyChapters(name)
+        alert("Список глав изменился. Выбери главу заново.");return@setPositiveButton
+       }
        val updated=JSONArray()
        for(j in 0 until current.length())if(j!=i)updated.put(current.getJSONObject(j))
-       writeStoryArchive(name,updated);storyChapters(name)
+       writeStoryArchive(name,updated);dialog.dismiss();storyChapters(name)
       }catch(e:Exception){alert("Ошибка удаления: "+e.message)}
      }.setNegativeButton("Отмена",null).show().also{styleDialog(it)}
    })
   }
-  val dialog=AlertDialog.Builder(this).setTitle("▤ Главы истории • $name")
+  dialog=AlertDialog.Builder(this).setTitle("▤ Главы истории • $name")
    .setView(ScrollView(this).apply{addView(container)})
    .setNegativeButton("Закрыть",null).show()
   styleDialog(dialog)
