@@ -1210,14 +1210,14 @@ class App:
                 self._update_wait_buttons()
                 self.status.config(text=(
                     "Ответ не сохранён; можно повторить запрос" if save_error else
-                    "Готово" if answer and applicable else
-                    "Ответ устарел — история или карточка изменилась" if answer else
+                    "Запрос устарел — история или карточка изменилась" if not applicable else
+                    "Готово" if answer else
                     "Ошибка подключения — сцену можно продолжить повторно" if continue_scene else
                     "Ошибка подключения — сообщение сохранено, можно повторить"))
                 self.refresh()
                 if save_error:
                     messagebox.showerror("Ошибка сохранения", str(save_error))
-                elif error:
+                elif error and applicable:
                     messagebox.showerror("ИИ недоступен", error)
             self.root.after(0, finish)
         try:
