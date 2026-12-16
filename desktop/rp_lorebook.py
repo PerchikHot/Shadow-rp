@@ -32,15 +32,19 @@ def parse_lorebook(raw):
 def resolve_lorebook(raw, messages):
     entries = parse_lorebook(raw)
     # Only player turns activate lore: model replies can repeat lore keywords.
-    recent = " ".join(str(msg.get("content", ""))[-2000:]
-                      for msg in messages[-8:]
-                      if isinstance(msg, dict) and msg.get("role") == "user")[-4000:]
-    if not recent.strip():
-        return ""
+    recent = []
+    budget = 4000
+    for msg in reversed(messages[-8:]):
+        if not budget:
+            break
+        if isinstance(msg, dict) and msg.get("role") == "user":
+            content = str(msg.get("content", ""))[-min(2000, budget):]
+            recent.append(content)
+            budget -= len(content)
     lines, remaining = [], MAX_CONTEXT
     for keyword, fact in entries:
         pattern = r"(?<!\w)" + re.escape(keyword) + r"(?!\w)"
-        if not re.search(pattern, recent, re.IGNORECASE):
+        if not any(re.search(pattern, turn, re.IGNORECASE) for turn in recent):
             continue
         line = f"{keyword}: {fact}"
         if len(line) + 1 > remaining:

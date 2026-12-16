@@ -43,3 +43,10 @@ class LorebookTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class LoreTurnBoundaryTest(unittest.TestCase):
+    def test_phrase_cannot_be_assembled_from_distinct_player_turns(self):
+        raw = 'red moon => The sea rises.'
+        turns = [{"role":"user","content":"red"}, {"role":"assistant","content":"A pause"}, {"role":"user","content":"moon"}]
+        self.assertEqual(resolve_lorebook(raw, turns), "")
+        self.assertEqual(resolve_lorebook(raw, [{"role":"user","content":"The red moon."}]), "red moon: The sea rises.")

@@ -58,3 +58,13 @@ class DraftRestartTests(unittest.TestCase):
         self.assertEqual(rp_storage.load_drafts(self.path, self.data["characters"]), {"B":"safe"})
         self.assertFalse(self.path.exists())
 
+
+    def test_corrupt_unicode_in_one_draft_does_not_block_other_drafts(self):
+        self.path.with_name("drafts.json").write_bytes(
+            b'{"A":"\\ud800","B":"untouched"}')
+        b = self.fresh("B")
+        self.assertEqual(b.entry.text, "untouched")
+        b.entry.text = "Сохраняемый черновик 🐉"
+        self.assertIsNot(b._flush_drafts(), False)
+        self.assertEqual(self.fresh("B").entry.text, "Сохраняемый черновик 🐉")
+        self.assertEqual(self.fresh("A").entry.text, "")

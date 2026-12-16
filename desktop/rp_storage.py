@@ -125,8 +125,16 @@ def load_drafts(chats_path: Path, characters):
         if len(raw) <= MAX_BYTES:
             drafts = json.loads(raw.decode("utf-8"))
             if isinstance(drafts, dict):
-                return {name: text for name, text in drafts.items()
-                        if name in characters and isinstance(text, str) and text.strip()}
+                out = {}
+                for name, text in drafts.items():
+                    if name not in characters or not isinstance(text, str) or not text.strip():
+                        continue
+                    # JSON escapes can decode into lone surrogates even from
+                    # valid UTF-8. One broken draft must not block its peers.
+                    if any(0xD800 <= ord(char) <= 0xDFFF for char in text):
+                        continue
+                    out[name] = text
+                return out
     except (OSError, ValueError, RecursionError):
         pass
     return {}
