@@ -61,6 +61,10 @@ class ObsoleteErrorTest(TestCase):
             elif change == "remove":
                 app.data["characters"].pop("Guide")
                 rp_chat.save(app.data)
+            elif change == "switch":
+                app.data["characters"]["Other"] = {"messages": []}
+                app.active = "Other"
+                rp_chat.save(app.data)
             before_callback = rp_chat.DATA.read_bytes()
             callbacks[0]()
             self.assertEqual(app.pending, 0)
@@ -68,7 +72,13 @@ class ObsoleteErrorTest(TestCase):
             self.assertIsNone(app._active_reply_id)
             self.assertEqual(app.entry.mock_calls, [])
             status = app.status.config.call_args.kwargs["text"]
-            if change:
+            if change == "switch":
+                self.assertEqual(load_data(rp_chat.DATA)[0]["characters"]["Other"]["messages"], [])
+                expected = prior if isinstance(reply, Exception) else prior + [{"role": "assistant", "content": reply}]
+                self.assertEqual(load_data(rp_chat.DATA)[0]["characters"]["Guide"]["messages"], expected)
+                self.assertEqual(status, "Готово", "OTHER_STORY_ERROR_VISIBLE")
+                error.assert_not_called()
+            elif change:
                 self.assertEqual(rp_chat.DATA.read_bytes(), before_callback)
                 self.assertIn("устарел", status, "STALE_PROVIDER_ERROR_INTERRUPTS_NEW_SCENE")
                 error.assert_not_called()
@@ -92,3 +102,9 @@ class ObsoleteErrorTest(TestCase):
 
     def test_current_continuation_saves_only_assistant_turn(self):
         self.run_reply("A lantern lights up.")
+
+    def test_inactive_story_errors_do_not_interrupt_active_story(self):
+        self.run_reply(OSError("Provider timed out"), "switch")
+
+    def test_inactive_story_success_still_saves_to_its_original_history(self):
+        self.run_reply("A lantern lights up.", "switch")

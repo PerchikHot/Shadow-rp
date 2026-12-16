@@ -1208,6 +1208,12 @@ class App:
                 self._active_reply_id = None
                 self.pending = 0
                 self._update_wait_buttons()
+                # The originating story still receives a valid answer, but
+                # its completion must not interrupt another visible story.
+                if getattr(self, "active", name) != name:
+                    self.status.config(text="Готово")
+                    self.refresh()
+                    return
                 self.status.config(text=(
                     "Ответ не сохранён; можно повторить запрос" if save_error else
                     "Запрос устарел — история или карточка изменилась" if not applicable else
