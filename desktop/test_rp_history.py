@@ -18,6 +18,12 @@ def sample():
 
 
 class HistoryTests(unittest.TestCase):
+    def test_speaker_filter_accepts_whitespace_separators(self):
+        messages = sample()['characters']['Алиса']['messages']
+        for sep in ('\t', '\u00a0', '  '):
+            with self.subTest(separator=sep):
+                self.assertEqual([x[0] for x in search_dialogue(messages, 'ROLE:ИГРОК' + sep + 'МАЯК')], [0])
+
     def test_search_normalizes_canonically_equivalent_yo_without_editing_history(self):
         composed = "Подъём начинается"
         decomposed = "Подъе\u0308м начинается"
