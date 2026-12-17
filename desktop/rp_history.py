@@ -5,6 +5,8 @@ The desktop UI creates a separately importable checkpoint before saving.
 """
 from __future__ import annotations
 
+from unicodedata import normalize
+
 from rp_backup import validate_backup, encode_backup
 
 
@@ -35,6 +37,7 @@ def search_dialogue(messages: list[dict], query: str, limit: int = 50):
     if not 1 <= limit <= 100 or len(query) > 200:
         raise ValueError("Слишком длинный запрос поиска")
     needle, role_filter = parse_search_query(query)
+    needle = normalize('NFC', needle)
     results = []
     for index in range(len(messages) - 1, -1, -1):
         message = messages[index]
@@ -45,14 +48,17 @@ def search_dialogue(messages: list[dict], query: str, limit: int = 50):
             continue
         if role_filter is not None and role != role_filter:
             continue
-        if needle and needle not in content.casefold():
+        # Canonical equivalence applies to the search and preview, never stored turns.
+        content = normalize('NFC', content)
+        folded = content.casefold()
+        if needle and needle not in folded:
             continue
         # Show the matching event rather than always the first 160 chars of
         # a long scene. Preserve bounded output and never modify dialogue.
         # casefold() can expand a character (e.g. ß -> ss). Its match
         # offset is therefore not necessarily an offset into the original
         # message. Map it back before slicing a long scene for preview.
-        folded_offset = content.casefold().find(needle) if needle else 0
+        folded_offset = folded.find(needle) if needle else 0
         match_at = 0
         if folded_offset > 0:
             offset = 0
