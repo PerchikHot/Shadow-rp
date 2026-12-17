@@ -18,6 +18,13 @@ def sample():
 
 
 class HistoryTests(unittest.TestCase):
+    def test_long_matching_phrase_is_not_clipped_by_leading_context(self):
+        term = 'Поворот ' + 'у маяка ' * 17 + 'конец'
+        messages = [{'role': 'user', 'content': 'начало ' * 40 + term + ' дальше'}]
+        preview = search_dialogue(messages, term)[0][2]
+        self.assertIn(term, preview)
+        self.assertLessEqual(len(preview), 162)
+
     def test_speaker_filter_accepts_whitespace_separators(self):
         messages = sample()['characters']['Алиса']['messages']
         for sep in ('\t', '\u00a0', '  '):
