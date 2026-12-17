@@ -23,6 +23,15 @@ class GlobalStorySearchTests(unittest.TestCase):
         self.assertEqual([(name, index) for name, index, _, _ in hits],
                          [("Альфа", 0), ("Альфа", 1), ("Бета", 0)])
 
+    def test_expanded_casefold_prefix_does_not_hide_the_match(self):
+        content = ("Straße " * 100) + "Портал под луной" + (" остался далеко" * 20)
+        hits = search_all_stories({"Альфа": {"messages": [
+            {"role": "assistant", "content": content},
+        ]}}, "ПОРТАЛ")
+        self.assertEqual(hits[0][:3], ("Альфа", 0, "assistant"))
+        self.assertIn("Портал под луной", hits[0][3])
+        self.assertLessEqual(len(hits[0][3]), 140)
+
     def test_blank_query_does_not_show_private_history(self):
         self.assertEqual(search_all_stories(self.characters, "  "), [])
 
