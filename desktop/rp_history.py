@@ -8,12 +8,7 @@ from __future__ import annotations
 from rp_backup import validate_backup, encode_backup
 
 
-def search_dialogue(messages: list[dict], query: str, limit: int = 50):
-    """Return recent matches as (zero-based index, role, bounded preview)."""
-    if not isinstance(messages, list) or not isinstance(query, str):
-        raise ValueError("Некорректный запрос поиска")
-    if not 1 <= limit <= 100 or len(query) > 200:
-        raise ValueError("Слишком длинный запрос поиска")
+def parse_search_query(query: str):
     # Optional speaker filters work in the existing Windows search field.
     # "role:player маяк" searches only player lines, while
     # "role:character маяк" searches only the character's responses.
@@ -30,6 +25,16 @@ def search_dialogue(messages: list[dict], query: str, limit: int = 50):
         needle = remainder.strip() if separator else ""
     elif first.startswith("role:"):
         raise ValueError("Неизвестный фильтр участника")
+    return needle, role_filter
+
+
+def search_dialogue(messages: list[dict], query: str, limit: int = 50):
+    """Return recent matches as (zero-based index, role, bounded preview)."""
+    if not isinstance(messages, list) or not isinstance(query, str):
+        raise ValueError("Некорректный запрос поиска")
+    if not 1 <= limit <= 100 or len(query) > 200:
+        raise ValueError("Слишком длинный запрос поиска")
+    needle, role_filter = parse_search_query(query)
     results = []
     for index in range(len(messages) - 1, -1, -1):
         message = messages[index]
