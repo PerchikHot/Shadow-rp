@@ -155,7 +155,9 @@ def fresh_story_from_card(data: dict, character: str, new_name: str):
     name = new_name.strip()
     if not name:
         raise ValueError("Введите название новой истории")
-    if any(existing.casefold() == name.casefold() for existing in clean["characters"]):
+    key = normalize("NFC", name.casefold())
+    if any(normalize("NFC", existing.casefold()) == key
+           for existing in clean["characters"]):
         raise ValueError("Такое имя уже занято")
     source = clean["characters"][character]
     fields = ("description", "appearance", "greeting", "protocol", "lorebook")
