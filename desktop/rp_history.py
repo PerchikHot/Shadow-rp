@@ -69,6 +69,13 @@ def search_dialogue(messages: list[dict], query: str, limit: int = 50):
                     break
                 offset += len(char.casefold())
         start = max(0, match_at - 48)
+        match_end = match_at
+        if needle:
+            remaining = folded_offset + len(needle) - len(content[:match_at].casefold())
+            while remaining > 0 and match_end < len(content):
+                remaining -= len(content[match_end].casefold())
+                match_end += 1
+        start = min(match_at, max(start, match_end - 160))
         end = min(len(content), start + 160)
         preview = ("…" if start else "") + " ".join(content[start:end].split())
         if end < len(content):
