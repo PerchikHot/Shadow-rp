@@ -51,9 +51,18 @@ def search_all_stories(characters, query, limit=150):
             if not isinstance(turn, dict) or not isinstance(turn.get("content"), str):
                 continue
             content = turn["content"]
-            at = content.casefold().find(needle)
+            folded = content.casefold()
+            at = folded.find(needle)
             if at < 0:
                 continue
+            if len(folded) != len(content):
+                # The match offset belongs to the folded text, not the saved turn.
+                offset = 0
+                for position, char in enumerate(content):
+                    offset += len(char.casefold())
+                    if offset > at:
+                        at = position
+                        break
             start = max(0, at - 42)
             excerpt = content[start:start + 140].replace("\n", " ")
             results.append((name, index, turn.get("role", ""), excerpt))
