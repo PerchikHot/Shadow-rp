@@ -18,6 +18,25 @@ def sample():
 
 
 class HistoryTests(unittest.TestCase):
+    def test_search_normalizes_canonically_equivalent_yo_without_editing_history(self):
+        composed = "Подъём начинается"
+        decomposed = "Подъе\u0308м начинается"
+        dialogue = [
+            {"role": "user", "content": ("Straße " * 45) + decomposed},
+            {"role": "assistant", "content": composed},
+            {"role": "assistant", "content": "Подъем начинается"},
+        ]
+        for query in ("ПОДЪЁМ", "подъе\u0308м"):
+            with self.subTest(query=query):
+                hits = search_dialogue(dialogue, query)
+                self.assertEqual([(i, r) for i, r, _ in hits],
+                                 [(1, "assistant"), (0, "user")])
+                self.assertIn(composed, hits[1][2])
+                self.assertLessEqual(len(hits[1][2]), 162)
+        self.assertEqual([i for i, _, _ in search_dialogue(
+            dialogue, "role:игрок подъём")], [0])
+        self.assertTrue(dialogue[0]["content"].endswith(decomposed))
+
     def test_search_is_case_insensitive_recent_first_and_bounded(self):
         messages = sample()["characters"]["Алиса"]["messages"]
         self.assertEqual([x[0] for x in search_dialogue(messages, "МАЯК")], [1, 0])
