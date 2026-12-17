@@ -14,7 +14,7 @@ from rp_scene_export import scene_text, write_scene
 from rp_context import build_rp_messages, validate_endpoint
 from rp_memory import exchange_at, pin_last_exchange
 from rp_lorebook import parse_lorebook
-from rp_history import (search_dialogue, rewind_to_user_turn, branch_from_user_turn,
+from rp_history import (parse_search_query, search_dialogue, rewind_to_user_turn, branch_from_user_turn,
                         branch_from_saved_turn, fresh_story_from_card)
 from rp_reply_safety import card_context, can_apply_reply, has_continuation_anchor
 from rp_transport import chat_completion
@@ -42,13 +42,20 @@ def search_all_stories(characters, query, limit=150):
     """Search every saved character story without changing or exporting private data."""
     if not isinstance(query, str) or not query.strip():
         return []
-    needle = query.strip().casefold()[:200]
+    try:
+        needle, role_filter = parse_search_query(query[:200])
+    except ValueError:
+        return []
+    if not needle:
+        return []
     results = []
     for name, card in characters.items():
         if not isinstance(card, dict):
             continue
         for index, turn in enumerate(card.get("messages", [])):
             if not isinstance(turn, dict) or not isinstance(turn.get("content"), str):
+                continue
+            if role_filter is not None and turn.get("role") != role_filter:
                 continue
             content = turn["content"]
             folded = content.casefold()
@@ -897,7 +904,7 @@ class App:
         dialog.configure(bg=BG)
         tk.Label(dialog, text="ПОИСК ПО ВСЕМ ИСТОРИЯМ", bg=BG, fg=BLUE,
                  font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=16, pady=(16, 4))
-        tk.Label(dialog, text="Локальный поиск • до 150 результатов • истории не изменяются",
+        tk.Label(dialog, text="До 150 результатов • role:игрок или role:персонаж перед запросом",
                  bg=BG, fg=FG).pack(anchor="w", padx=16)
         query = tk.StringVar()
         entry = tk.Entry(dialog, textvariable=query, bg=PANEL, fg=FG,
