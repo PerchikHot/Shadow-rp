@@ -21,10 +21,11 @@ def parse_search_query(query: str):
         "role:игрок": "user", "role:character": "assistant",
         "role:assistant": "assistant", "role:персонаж": "assistant",
     }
-    first, separator, remainder = needle.partition(" ")
+    parts = needle.split(maxsplit=1)
+    first = parts[0] if parts else ""
     if first in aliases:
         role_filter = aliases[first]
-        needle = remainder.strip() if separator else ""
+        needle = parts[1] if len(parts) == 2 else ""
     elif first.startswith("role:"):
         raise ValueError("Неизвестный фильтр участника")
     return needle, role_filter
