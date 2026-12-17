@@ -3,6 +3,7 @@ import os
 import threading
 import tkinter as tk
 from pathlib import Path
+from unicodedata import normalize
 from tkinter import filedialog, messagebox, simpledialog, scrolledtext
 from rp_backup import (encode_backup, decode_backup, merge_backups,
                        merge_backups_as_copies, export_character, MAX_BYTES)
@@ -48,6 +49,7 @@ def search_all_stories(characters, query, limit=150):
         return []
     if not needle:
         return []
+    needle = normalize("NFC", needle)
     results = []
     for name, card in characters.items():
         if not isinstance(card, dict):
@@ -57,7 +59,8 @@ def search_all_stories(characters, query, limit=150):
                 continue
             if role_filter is not None and turn.get("role") != role_filter:
                 continue
-            content = turn["content"]
+            # Normalize only the displayed preview; saved dialogue stays untouched.
+            content = normalize("NFC", turn["content"])
             folded = content.casefold()
             at = folded.find(needle)
             if at < 0:
