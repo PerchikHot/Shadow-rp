@@ -18,6 +18,16 @@ def sample():
 
 
 class HistoryTests(unittest.TestCase):
+    def test_fresh_story_rejects_equivalent_name_without_renaming_original(self):
+        from rp_history import fresh_story_from_card
+        data = sample()
+        data["characters"]["Алёна"] = data["characters"].pop("Алиса")
+        with self.assertRaisesRegex(ValueError, "Такое имя уже занято"):
+            fresh_story_from_card(data, "Алёна", "АЛЕ\u0308НА")
+        new, created_name = fresh_story_from_card(data, "Алёна", "Алена")
+        self.assertIn("Алена", new["characters"])
+        self.assertEqual(list(data["characters"]), ["Боб", "Алёна"])
+
     def test_long_matching_phrase_is_not_clipped_by_leading_context(self):
         term = 'Поворот ' + 'у маяка ' * 17 + 'конец'
         messages = [{'role': 'user', 'content': 'начало ' * 40 + term + ' дальше'}]
