@@ -18,6 +18,18 @@ def sample():
 
 
 class HistoryTests(unittest.TestCase):
+    def test_branch_from_bookmark_avoids_equivalent_existing_name(self):
+        from rp_history import branch_from_saved_turn
+        data = sample()
+        data["characters"]["Алёна"] = data["characters"].pop("Алиса")
+        previous = "АЛЕ\u0308НА (ветка 2)"
+        data["characters"][previous] = {"messages": []}
+        new, name = branch_from_saved_turn(data, "Алёна", 1)
+        self.assertEqual(name, "Алёна (ветка 3)")
+        self.assertIn(previous, new["characters"])
+        self.assertEqual(len(new["characters"][name]["messages"]), 2)
+        self.assertEqual(len(data["characters"]["Алёна"]["messages"]), 4)
+
     def test_fresh_story_rejects_equivalent_name_without_renaming_original(self):
         from rp_history import fresh_story_from_card
         data = sample()
