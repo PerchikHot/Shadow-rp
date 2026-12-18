@@ -128,12 +128,12 @@ def _branch_at_turn(data, character, turn_index, *, player_only):
             raise ValueError("Выбери реплику игрока для новой ветки")
         if turn_index == len(messages) - 1:
             raise ValueError("Для новой ветки выбери более раннюю реплику")
-    occupied = {name.casefold() for name in clean["characters"]}
+    occupied = {normalize("NFC", name.casefold()) for name in clean["characters"]}
     new_name = None
     for number in range(2, 202):
         suffix = f" (ветка {number})"
         candidate = character[:100 - len(suffix)].rstrip() + suffix
-        if candidate.casefold() not in occupied:
+        if normalize("NFC", candidate.casefold()) not in occupied:
             new_name = candidate
             break
     if new_name is None:
