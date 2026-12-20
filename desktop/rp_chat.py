@@ -41,10 +41,10 @@ def filter_character_names(names, query):
 
 def search_all_stories(characters, query, limit=150):
     """Search every saved character story without changing or exporting private data."""
-    if not isinstance(query, str) or not query.strip():
+    if not isinstance(query, str) or len(query.strip()) > 200 or not query.strip():
         return []
     try:
-        needle, role_filter = parse_search_query(query[:200])
+        needle, role_filter = parse_search_query(query)
     except ValueError:
         return []
     if not needle:
@@ -922,8 +922,13 @@ class App:
 
         def populate(*_):
             nonlocal matches
-            matches = search_all_stories(self.data["characters"], query.get())
+            value = query.get()
             listing.delete(0, "end")
+            if len(value.strip()) > 200:
+                matches = []
+                count.config(text="Сократи запрос до 200 символов.")
+                return
+            matches = search_all_stories(self.data["characters"], value)
             for name, index, role, excerpt in matches:
                 speaker = "Ты" if role == "user" else name
                 listing.insert("end", f"{name} • #{index + 1} • {speaker}: {excerpt}")
