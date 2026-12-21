@@ -38,6 +38,17 @@ class GlobalSearchTest(unittest.TestCase):
     def test_distinct_yo(self):
         self.assertEqual(results("ё", query="е", suffix=""), [])
 
+    def test_saved_line_breaks_and_tabs_match_phrase(self):
+        phrase = "серебряный\n\t   маяк\u00a0вдали"
+        hits = results(phrase, prefix="Тихо. ", query="role:игрок серебряный маяк вдали")
+        self.assertEqual(len(hits), 1)
+        self.assertIn("серебряный маяк вдали", hits[0][3])
+        self.assertEqual(results(phrase, prefix="Тихо. ", query="role:персонаж серебряный маяк вдали"), [])
+
+    def test_query_whitespace_matches_normal_saved_phrase(self):
+        hits = results("крайний мост", prefix="Фон. ", query="крайний\t  мост")
+        self.assertIn("крайний мост", hits[0][3])
+
     def test_over_limit(self):
         self.assertEqual(results("маяк", query="маяк"+"я"*197), [])
 
