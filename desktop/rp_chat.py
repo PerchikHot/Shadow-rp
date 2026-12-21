@@ -39,17 +39,24 @@ def filter_character_names(names, query):
     return [name for name in names if needle in name.casefold()]
 
 
+def _global_search_query(query):
+    if not isinstance(query, str):
+        raise ValueError("Введите текст для поиска.")
+    if len(query) > 1024:
+        raise ValueError("Сократи запрос: не больше 1024 символов вместе с фильтром и пробелами.")
+    needle, role_filter = parse_search_query(query)
+    needle = " ".join(normalize("NFC", needle).split())
+    if len(needle) > 200:
+        raise ValueError("Сократи фразу для поиска до 200 символов, не считая фильтра.")
+    return needle, role_filter
+
+
 def search_all_stories(characters, query, limit=150):
     """Search every saved character story without changing or exporting private data."""
-    if not isinstance(query, str) or len(query.strip()) > 200 or not query.strip():
-        return []
     try:
-        needle, role_filter = parse_search_query(query)
+        needle, role_filter = _global_search_query(query)
     except ValueError:
         return []
-    if not needle:
-        return []
-    needle = " ".join(normalize("NFC", needle).split())
     if not needle:
         return []
     results = []
@@ -932,9 +939,11 @@ class App:
             nonlocal matches
             value = query.get()
             listing.delete(0, "end")
-            if len(value.strip()) > 200:
+            try:
+                _global_search_query(value)
+            except ValueError as exc:
                 matches = []
-                count.config(text="Сократи запрос до 200 символов.")
+                count.config(text=str(exc))
                 return
             matches = search_all_stories(self.data["characters"], value)
             for name, index, role, excerpt in matches:
