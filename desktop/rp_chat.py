@@ -944,9 +944,11 @@ class App:
                              font=("Segoe UI", 11), highlightthickness=0)
         listing.pack(fill="both", expand=True, padx=16, pady=8)
         matches = []
+        snapshots = []
 
         def populate(*_):
-            nonlocal matches
+            nonlocal matches, snapshots
+            snapshots = []
             value = query.get()
             listing.delete(0, "end")
             try:
@@ -957,26 +959,43 @@ class App:
                 return
             matches = search_all_stories(self.data["characters"], value)
             for name, index, role, excerpt in matches:
+                turn = self.data['characters'][name]['messages'][index]
+                snapshots.append((turn, turn.get('role'), turn.get('content')))
                 speaker = "Ты" if role == "user" else name
                 listing.insert("end", f"{name} • #{index + 1} • {speaker}: {excerpt}")
             count.config(text=f"Найдено: {len(matches)}" +
                          (" (первые 150)" if len(matches) == 150 else ""))
 
-        def jump(_=None):
+        def current_selection():
             selection = listing.curselection()
             if not selection:
-                return
-            name, index, _, _ = matches[selection[0]]
-            if self._show_history_turn(name, index):
-                dialog.destroy()
-            else:
-                populate()
+                return None
+            row = selection[0]
+            if 0 <= row < len(matches):
+                name, index, _, _ = matches[row]
+                saved, role, content = snapshots[row]
+                card = self.data["characters"].get(name, {})
+                messages = card.get("messages", [])
+                turn = messages[index] if index < len(messages) else None
+                if turn is saved and (turn.get("role"), turn.get("content")) == (role, content):
+                    return name, index
+            populate()
+            count.config(text="История изменилась. Выбери реплику заново.")
+            return None
+
+        def jump(_=None):
+            selected = current_selection()
+            if selected:
+                if self._show_history_turn(*selected):
+                    dialog.destroy()
+                else:
+                    populate()
+            return "break"
 
         def bookmark():
-            selection = listing.curselection()
-            if selection:
-                name, index, _, _ = matches[selection[0]]
-                self._add_scene_bookmark(name, index, dialog)
+            selected = current_selection()
+            if selected:
+                self._add_scene_bookmark(*selected, dialog)
 
         query.trace_add("write", populate)
         listing.bind("<Double-Button-1>", jump)
