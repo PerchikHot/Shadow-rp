@@ -49,7 +49,9 @@ def search_all_stories(characters, query, limit=150):
         return []
     if not needle:
         return []
-    needle = normalize("NFC", needle)
+    needle = " ".join(normalize("NFC", needle).split())
+    if not needle:
+        return []
     results = []
     for name, card in characters.items():
         if not isinstance(card, dict):
@@ -60,7 +62,7 @@ def search_all_stories(characters, query, limit=150):
             if role_filter is not None and turn.get("role") != role_filter:
                 continue
             # Normalize only the displayed preview; saved dialogue stays untouched.
-            content = normalize("NFC", turn["content"])
+            content = " ".join(normalize("NFC", turn["content"]).split())
             folded = content.casefold()
             at = folded.find(needle)
             if at < 0:
@@ -80,7 +82,7 @@ def search_all_stories(characters, query, limit=150):
                     offset = next_offset
             width = max(140, match_end - at)
             start = max(0, at - 42, match_end - width)
-            excerpt = content[start:start + width].replace("\n", " ")
+            excerpt = content[start:start + width]
             results.append((name, index, turn.get("role", ""), excerpt))
             if len(results) >= limit:
                 return results
