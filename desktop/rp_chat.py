@@ -1028,14 +1028,14 @@ class App:
         listing.pack(fill="both", expand=True, padx=12, pady=8)
         matches = []
         shown_messages = []
-        rewind_targets = []
+        selection_snapshots = []
 
         def populate(*_):
-            nonlocal matches, shown_messages, rewind_targets
+            nonlocal matches, shown_messages, selection_snapshots
             card = self.data["characters"].get(name)
             shown_messages = card["messages"] if card else []
             matches = search_dialogue(shown_messages, query.get()[:200])
-            rewind_targets = [(shown_messages[index], role, shown_messages[index].get('content'))
+            selection_snapshots = [(shown_messages[index], role, shown_messages[index].get('content'))
                               for index, role, _ in matches]
             listing.delete(0, "end")
             for index, role, preview in matches:
@@ -1053,33 +1053,40 @@ class App:
                 populate()
             return "break"
 
+        def selected_snapshot(selected):
+            row = selected[0]
+            current_card = self.data["characters"].get(name, {})
+            current_messages = current_card.get("messages", [])
+            if row >= len(matches):
+                populate()
+                return None
+            index, role, _ = matches[row]
+            original, old_role, old_content = selection_snapshots[row]
+            current = current_messages[index] if index < len(current_messages) else None
+            if (current is not original or
+                    (current.get("role"), current.get("content")) != (old_role, old_content)):
+                populate()
+                messagebox.showwarning("История", "Реплика изменилась. Выбери её заново.", parent=dialog)
+                return None
+            return index, role, current_messages
+
+        def signature(messages):
+            return tuple((id(turn), turn.get("role"), turn.get("content")) for turn in messages)
+
         def rewind():
             selected = listing.curselection()
             if not selected or self.pending:
                 messagebox.showwarning("История", "Выбери реплику и дождись ответа ИИ.",
                                        parent=dialog)
                 return
-            row = selected[0]
-            current_card = self.data["characters"].get(name, {})
-            current_messages = current_card.get("messages", [])
-            if row >= len(matches):
-                populate()
+            snapshot = selected_snapshot(selected)
+            if snapshot is None:
                 return
-            index, role, _ = matches[row]
-            original, old_role, old_content = rewind_targets[row]
-            current = current_messages[index] if index < len(current_messages) else None
-            if (current is not original or
-                    (current.get("role"), current.get("content")) != (old_role, old_content)):
-                populate()
-                messagebox.showwarning("История", "Реплика изменилась. Выбери её заново.", parent=dialog)
-                return
+            index, role, current_messages = snapshot
             if role != "user":
                 messagebox.showwarning("История", "Для отката выбери реплику игрока.",
                                        parent=dialog)
                 return
-            def signature(messages):
-                return tuple((id(turn), turn.get("role"), turn.get("content")) for turn in messages)
-
             confirmed_history = signature(current_messages)
             try:
                 candidate = rewind_to_user_turn(self.data, name, index)
@@ -1123,12 +1130,16 @@ class App:
             if not selected or self.pending:
                 messagebox.showwarning("Новая ветка", "Выбери реплику игрока.", parent=dialog)
                 return
-            index, role, _ = matches[selected[0]]
+            snapshot = selected_snapshot(selected)
+            if snapshot is None:
+                return
+            index, role, current_messages = snapshot
             if role != "user":
                 messagebox.showwarning("Новая ветка", "Выбери реплику игрока.", parent=dialog)
                 return
+            confirmed_prefix = signature(current_messages[:index + 1])
             try:
-                candidate, new_name = branch_from_user_turn(self.data, name, index)
+                _, new_name = branch_from_user_turn(self.data, name, index)
             except ValueError as exc:
                 messagebox.showwarning("Новая ветка", str(exc), parent=dialog)
                 return
@@ -1141,7 +1152,17 @@ class App:
                 parent=dialog,
             ):
                 return
+            latest = self.data["characters"].get(name, {}).get("messages", [])
+            if self.pending or signature(latest[:index + 1]) != confirmed_prefix:
+                populate()
+                messagebox.showwarning("Новая ветка", "История изменилась. Ветка не создана.", parent=dialog)
+                return
             try:
+                candidate, available_name = branch_from_user_turn(self.data, name, index)
+                if available_name != new_name:
+                    messagebox.showwarning("Новая ветка", "Имя ветки изменилось. Подтверди создание заново.",
+                                           parent=dialog)
+                    return
                 save(candidate)
             except (OSError, ValueError) as exc:
                 messagebox.showerror("Ошибка сохранения", str(exc), parent=dialog)
