@@ -79,19 +79,24 @@ def search_all_stories(characters, query, limit=150):
             at = folded.find(needle)
             if at < 0:
                 continue
-            match_end = at + len(needle)
-            if len(folded) != len(content):
-                # Translate both endpoints back from casefold offsets.
-                folded_at, folded_end = at, match_end
+            if len(folded) == len(content):
+                match_end = at + len(needle)
+            else:
+                # A casefold expansion is atomic in the original dialogue.
+                # "ss" may match "ß", but a lone "s" must not match half of it.
+                boundaries = {0: 0}
                 offset = 0
-                for position, char in enumerate(content):
-                    next_offset = offset + len(char.casefold())
-                    if offset <= folded_at < next_offset:
-                        at = position
-                    if offset < folded_end <= next_offset:
-                        match_end = position + 1
+                for position, char in enumerate(content, 1):
+                    offset += len(char.casefold())
+                    boundaries[offset] = position
+                while at >= 0:
+                    match_end = at + len(needle)
+                    if at in boundaries and match_end in boundaries:
+                        at, match_end = boundaries[at], boundaries[match_end]
                         break
-                    offset = next_offset
+                    at = folded.find(needle, at + 1)
+                if at < 0:
+                    continue
             width = max(140, match_end - at)
             start = max(0, at - 42, match_end - width)
             excerpt = content[start:start + width]
