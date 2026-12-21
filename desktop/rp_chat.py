@@ -1028,12 +1028,15 @@ class App:
         listing.pack(fill="both", expand=True, padx=12, pady=8)
         matches = []
         shown_messages = []
+        rewind_targets = []
 
         def populate(*_):
-            nonlocal matches, shown_messages
+            nonlocal matches, shown_messages, rewind_targets
             card = self.data["characters"].get(name)
             shown_messages = card["messages"] if card else []
             matches = search_dialogue(shown_messages, query.get()[:200])
+            rewind_targets = [(shown_messages[index], role, shown_messages[index].get('content'))
+                              for index, role, _ in matches]
             listing.delete(0, "end")
             for index, role, preview in matches:
                 speaker = "Ты" if role == "user" else name
@@ -1056,11 +1059,28 @@ class App:
                 messagebox.showwarning("История", "Выбери реплику и дождись ответа ИИ.",
                                        parent=dialog)
                 return
-            index, role, _ = matches[selected[0]]
+            row = selected[0]
+            current_card = self.data["characters"].get(name, {})
+            current_messages = current_card.get("messages", [])
+            if row >= len(matches):
+                populate()
+                return
+            index, role, _ = matches[row]
+            original, old_role, old_content = rewind_targets[row]
+            current = current_messages[index] if index < len(current_messages) else None
+            if (current is not original or
+                    (current.get("role"), current.get("content")) != (old_role, old_content)):
+                populate()
+                messagebox.showwarning("История", "Реплика изменилась. Выбери её заново.", parent=dialog)
+                return
             if role != "user":
                 messagebox.showwarning("История", "Для отката выбери реплику игрока.",
                                        parent=dialog)
                 return
+            def signature(messages):
+                return tuple((id(turn), turn.get("role"), turn.get("content")) for turn in messages)
+
+            confirmed_history = signature(current_messages)
             try:
                 candidate = rewind_to_user_turn(self.data, name, index)
             except ValueError as exc:
@@ -1076,7 +1096,15 @@ class App:
                 parent=dialog,
             ):
                 return
+            latest = self.data["characters"].get(name, {}).get("messages", [])
+            if self.pending or signature(latest) != confirmed_history:
+                populate()
+                messagebox.showwarning("История", "История изменилась. Откат не выполнен.", parent=dialog)
+                return
             try:
+                # A different story may have changed while the dialog was open.
+                # Build from current data, not the pre-confirmation candidate.
+                candidate = rewind_to_user_turn(self.data, name, index)
                 # Do not overwrite the live conversation until the complete
                 # pre-rewind archive has been safely written to disk.
                 save_data(DATA.with_name("chats-rewind-checkpoint.json"), self.data)
