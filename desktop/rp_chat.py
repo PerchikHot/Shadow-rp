@@ -44,11 +44,16 @@ def _global_search_query(query):
         raise ValueError("Введите текст для поиска.")
     if len(query) > 1024:
         raise ValueError("Сократи запрос: не больше 1024 символов вместе с фильтром и пробелами.")
-    needle, role_filter = parse_search_query(query)
-    needle = " ".join(normalize("NFC", needle).split())
+    _, role_filter = parse_search_query(query)
+    phrase = query
+    if role_filter is not None:
+        parts = query.strip().split(maxsplit=1)
+        phrase = parts[1] if len(parts) == 2 else ""
+    needle = " ".join(normalize("NFC", phrase).split())
+    # Match the user's visible phrase limit before case folding can expand it.
     if len(needle) > 200:
         raise ValueError("Сократи фразу для поиска до 200 символов, не считая фильтра.")
-    return needle, role_filter
+    return needle.casefold(), role_filter
 
 
 def search_all_stories(characters, query, limit=150):
