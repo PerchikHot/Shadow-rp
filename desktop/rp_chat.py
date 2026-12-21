@@ -65,16 +65,22 @@ def search_all_stories(characters, query, limit=150):
             at = folded.find(needle)
             if at < 0:
                 continue
+            match_end = at + len(needle)
             if len(folded) != len(content):
-                # The match offset belongs to the folded text, not the saved turn.
+                # Translate both endpoints back from casefold offsets.
+                folded_at, folded_end = at, match_end
                 offset = 0
                 for position, char in enumerate(content):
-                    offset += len(char.casefold())
-                    if offset > at:
+                    next_offset = offset + len(char.casefold())
+                    if offset <= folded_at < next_offset:
                         at = position
+                    if offset < folded_end <= next_offset:
+                        match_end = position + 1
                         break
-            start = max(0, at - 42)
-            excerpt = content[start:start + 140].replace("\n", " ")
+                    offset = next_offset
+            width = max(140, match_end - at)
+            start = max(0, at - 42, match_end - width)
+            excerpt = content[start:start + width].replace("\n", " ")
             results.append((name, index, turn.get("role", ""), excerpt))
             if len(results) >= limit:
                 return results
