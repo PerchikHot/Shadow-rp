@@ -49,11 +49,28 @@ class GlobalSearchTest(unittest.TestCase):
         hits = results("крайний мост", prefix="Фон. ", query="крайний\t  мост")
         self.assertIn("крайний мост", hits[0][3])
 
+    def test_role_filter_does_not_consume_phrase_budget(self):
+        phrase = "я" * 200
+        hits = results(phrase, query="role:игрок " + phrase, prefix="", suffix="")
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0][3], phrase)
+
+    def test_repeated_whitespace_does_not_consume_phrase_budget(self):
+        self.assertEqual(len(results("ночной маяк", query="ночной" + " " * 220 + "маяк", prefix="")), 1)
+
+    def test_over_limit_with_role_and_raw_cap(self):
+        self.assertEqual(results("а" * 201, query="role:игрок " + "а" * 201), [])
+        self.assertEqual(results("ночной маяк", query="ночной" + " " * 1024 + "маяк"), [])
+
     def test_over_limit(self):
         self.assertEqual(results("маяк", query="маяк"+"я"*197), [])
 
 if __name__ == "__main__":
     path = Path(sys.argv.pop(1)) if len(sys.argv) > 1 else ROOT / "rp_chat.py"
     load(ROOT / "rp_history.py", "parse_search_query")
+    try:
+        load(path, "_global_search_query")
+    except StopIteration:
+        pass # Baseline regression check.
     load(path, "search_all_stories")
     unittest.main()
